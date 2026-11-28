@@ -1,0 +1,7 @@
+﻿{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "item/hv_mallet",
+    "particle": "item/hv_mallet"
+  }
+}

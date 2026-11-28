@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "com.example.darkiridium.smoke.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["SmokeRenderMixin"],
+  "injectors": {"defaultRequire": 1}
+}

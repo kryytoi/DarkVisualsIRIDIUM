@@ -1,0 +1,26 @@
+{
+	"required": true,
+	"package": "com.example.darkiridium.client.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"MinecraftMixin",
+		"MinecraftAccessor",
+		"FontAccessor",
+		"OptionsScreenMixin",
+		"AvatarRenderStateMixin",
+		"AvatarRendererMixin",
+		"GuiRendererMixin",
+		"GlDeviceMixin",
+		"KeyboardHandlerMixin",
+		"ItemCooldownsAccessor",
+		"CooldownInstanceAccessor",
+		"ChatScreenMixin",
+		"PreviewOpacityMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

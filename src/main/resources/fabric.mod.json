@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "darkiridium",
+  "version": "${version}",
+  "name": "Dark Iridium",
+  "description": "Minimal black and purple Minecraft client with a custom main menu and offline profiles.",
+  "authors": [
+    "MrDarko",
+    "Codex"
+  ],
+  "license": "CC0-1.0",
+  "icon": "assets/darkiridium/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "main": [
+      "com.example.darkiridium.Darkiridium"
+    ],
+    "client": [
+      "com.example.darkiridium.client.DarkiridiumClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "darkiridium.client.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "darkiridium.legacy.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

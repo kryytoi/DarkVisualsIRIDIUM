@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "darkiridium-smoke",
+  "version": "1.0.0",
+  "name": "Dark Iridium integration checks",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.example.darkiridium.smoke.MenuSmokeTest"]
+  },
+  "mixins": ["darkiridium.smoke.mixins.json"]
+}

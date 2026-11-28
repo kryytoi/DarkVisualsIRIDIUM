@@ -1,0 +1,22 @@
+﻿{
+  "model": {
+    "type": "minecraft:select",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "fallback": { "type": "minecraft:model", "model": "minecraft:item/mace" },
+    "cases": [
+      {
+        "when": "Молот Тора",
+        "model": { "type": "minecraft:model", "model": "minecraft:item/hv_thor" }
+      },
+      {
+        "when": "Молоток",
+        "model": { "type": "minecraft:model", "model": "minecraft:item/hv_mallet" }
+      },
+      {
+        "when": "Кувалда",
+        "model": { "type": "minecraft:model", "model": "minecraft:item/hv_sledge" }
+      }
+    ]
+  }
+}
