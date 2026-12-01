@@ -35,6 +35,9 @@ public abstract class ChatScreenMixin extends Screen {
 
     @Inject(method="mouseClicked",at=@At("HEAD"),cancellable=true)
     private void darkiridium$musicControls(MouseButtonEvent event,boolean doubleClick,CallbackInfoReturnable<Boolean> callback) {
-        if(HudRenderer.mediaClick(event.x(),event.y(),event.button())) callback.setReturnValue(true);
+        if(HudRenderer.mediaClick(event.x(),event.y(),event.button())
+                || com.example.darkiridium.client.ui.IridiumBrowserScreen.pipClick(event.x(),event.y(),event.button())) {
+            callback.setReturnValue(true);
+        }
     }
 }

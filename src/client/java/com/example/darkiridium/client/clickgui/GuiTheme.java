@@ -42,6 +42,52 @@ public record GuiTheme(String id, String name, int background, int surface, int 
         return 0xFF000000 | Integer.parseInt(value.replace("#", ""), 16);
     }
 
+    public static String toHex(int rgb) {
+        return String.format(java.util.Locale.ROOT, "#%06X", rgb & 0xFFFFFF);
+    }
+
+    public static int hsbToRgb(float hue, float saturation, float brightness) {
+        float h = ((hue % 360f) + 360f) % 360f / 60f;
+        float s = Math.clamp(saturation, 0f, 1f);
+        float v = Math.clamp(brightness, 0f, 1f);
+        int sector = (int) Math.floor(h) % 6;
+        float f = h - (int) Math.floor(h);
+        float p = v * (1f - s);
+        float q = v * (1f - f * s);
+        float t = v * (1f - (1f - f) * s);
+        float r, g, b;
+        switch (sector) {
+            case 0 -> { r = v; g = t; b = p; }
+            case 1 -> { r = q; g = v; b = p; }
+            case 2 -> { r = p; g = v; b = t; }
+            case 3 -> { r = p; g = q; b = v; }
+            case 4 -> { r = t; g = p; b = v; }
+            default -> { r = v; g = p; b = q; }
+        }
+        return 0xFF000000
+                | (Math.round(r * 255f) << 16)
+                | (Math.round(g * 255f) << 8)
+                | Math.round(b * 255f);
+    }
+
+    public static float[] rgbToHsb(int rgb) {
+        float r = ((rgb >> 16) & 255) / 255f;
+        float g = ((rgb >> 8) & 255) / 255f;
+        float b = (rgb & 255) / 255f;
+        float max = Math.max(r, Math.max(g, b));
+        float min = Math.min(r, Math.min(g, b));
+        float delta = max - min;
+        float hue = 0f;
+        if (delta > 1e-5f) {
+            if (max == r) hue = 60f * (((g - b) / delta) % 6f);
+            else if (max == g) hue = 60f * (((b - r) / delta) + 2f);
+            else hue = 60f * (((r - g) / delta) + 4f);
+            if (hue < 0f) hue += 360f;
+        }
+        float sat = max <= 1e-5f ? 0f : delta / max;
+        return new float[]{hue, sat, max};
+    }
+
     public static int blend(int a, int b, float t) {
         int result = 0xFF000000;
         for (int shift : new int[]{16, 8, 0}) {

@@ -15,6 +15,7 @@ import dev.darkvisuals.modules.api.Module;
 import dev.darkvisuals.modules.impl.render.TnTEffect;
 import dev.darkvisuals.modules.impl.render.WorldParticles;
 import dev.darkvisuals.modules.impl.render.KillEffect;
+import dev.darkvisuals.modules.impl.utility.Optimization;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.RemotePlayer;
@@ -30,13 +31,20 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 import java.nio.file.*;
 import java.util.*;
 import org.lwjgl.glfw.GLFW;
 
 /** Exercises the real HUD and migrated renderers in an isolated, flat test world. */
 final class HudSmokeTest {
+    private static final boolean PERFORMANCE = Boolean.getBoolean("darkiridium.performanceSmoke");
+    private static final String WORLD_NAME = PERFORMANCE ? "Iridium Performance Test" : "Iridium HUD Test";
     private int phase=-2,ticks,index;
+    private ClientLevel firstOverworld, netherWorld;
+    private int baselineRenderDistance;
     private final MenuSmokeTest.WelcomeCheck welcome = new MenuSmokeTest.WelcomeCheck();
     private ChatScreen chat;
     private Button firstRow;
@@ -101,14 +109,14 @@ final class HudSmokeTest {
                 manager.selectTheme(GuiTheme.BUILTINS.getFirst()); manager.selectStyle(GuiStyle.DEFAULT);
                 mc.options.renderDistance().set(2); mc.options.simulationDistance().set(5); mc.options.framerateLimit().set(30);
                 mc.options.guiScale().set(2); mc.resizeDisplay();
-                if(Files.isDirectory(mc.gameDirectory.toPath().resolve("saves/Iridium HUD Test")))
-                    mc.createWorldOpenFlows().openWorld("Iridium HUD Test",()->{});
+                if(Files.isDirectory(mc.gameDirectory.toPath().resolve("saves").resolve(WORLD_NAME)))
+                    mc.createWorldOpenFlows().openWorld(WORLD_NAME,()->{});
                 else CreateWorldScreen.openFresh(mc,()->{});
                 phase=1; return;
             }
             if(phase==1) {
                 if(mc.screen instanceof CreateWorldScreen create) {
-                    var state=create.getUiState(); state.setName("Iridium HUD Test"); state.setAllowCommands(true);
+                    var state=create.getUiState(); state.setName(WORLD_NAME); state.setAllowCommands(true);
                     state.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
                     state.setGenerateStructures(false); state.setSeed("42");
                     state.getNormalPresetList().stream().filter(p->p.preset().is(WorldPresets.FLAT)).findFirst().ifPresent(state::setWorldType);
@@ -122,6 +130,21 @@ final class HudSmokeTest {
             if(++ticks<15) return; ticks=0;
             switch(phase) {
                 case 2 -> {
+                    if (PERFORMANCE) {
+                        mc.setScreen(null);
+                        firstOverworld = mc.level;
+                        require(firstOverworld.dimension() == Level.OVERWORLD, "The test starts in the Overworld");
+                        var winter = ClickGuiManager.get().features().features().stream()
+                                .filter(feature -> feature.id().equals("new-year")).findFirst().orElseThrow();
+                        winter.setEnabled(true);
+                        var optimization = Optimization.getInstanceSafe();
+                        optimization.asusPreset.setValue(false);
+                        optimization.adaptiveRenderDistance.setValue(true);
+                        optimization.setEnabled(true);
+                        baselineRenderDistance = mc.options.renderDistance().get();
+                        phase = 70;
+                        return;
+                    }
                     mc.setScreen(null); setup(mc);
                     darkvisuals.getInstance().getModuleManager().getModule(WorldParticles.class).setEnabled(false);
                     var manager=ClickGuiManager.get(); var zoom=manager.features().features().stream().filter(f->f.id().equals("legacy-zoom")).findFirst().orElseThrow();
@@ -135,6 +158,29 @@ final class HudSmokeTest {
                     chat = new ChatScreen("/time set ", false);
                     mc.setScreen(chat);
                     phase = 20;
+                }
+                case 70 -> {
+                    teleport(mc, Level.NETHER, 110);
+                    phase = 71;
+                }
+                case 71 -> {
+                    if (mc.level.dimension() != Level.NETHER || mc.screen != null) return;
+                    netherWorld = mc.level;
+                    require(netherWorld != firstOverworld, "Nether loads a new client level");
+                    phase = 72;
+                }
+                case 72 -> {
+                    teleport(mc, Level.OVERWORLD, -58);
+                    phase = 73;
+                }
+                case 73 -> {
+                    if (mc.level.dimension() != Level.OVERWORLD || mc.screen != null) return;
+                    require(mc.level != netherWorld && mc.level != firstOverworld, "Return rebuilds the client level");
+                    require(mc.options.renderDistance().get() == baselineRenderDistance,
+                            "The Overworld uses its baseline render distance");
+                    Files.writeString(mc.gameDirectory.toPath().resolve("darkiridium-smoke-result.txt"), "PASS");
+                    System.out.println("PERFORMANCE_SMOKE_PASSED: Overworld -> Nether -> Overworld");
+                    mc.stop();
                 }
                 case 20 -> {
                     var field = chat.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).findFirst().orElseThrow();
@@ -288,8 +334,8 @@ final class HudSmokeTest {
                 }
                 case 546 -> {
                     press(mc,"Iridium AI");
-                    require(mc.screen.children().stream().filter(EditBox.class::isInstance).count()==3,
-                            "AI drawer has separate message and model fields");
+                    require(mc.screen.children().stream().filter(EditBox.class::isInstance).count()==2,
+                            "AI drawer has a message field without exposing a model selector");
                     var answer = VisualActions.apply("""
                             {"reply":"Winter enabled","actions":[{"op":"enable","id":"new-year","enabled":true},
                             {"op":"setting","id":"new-year","key":"density","value":54}]}
@@ -429,6 +475,16 @@ final class HudSmokeTest {
             catch(Exception ignored) {}
             mc.stop(); phase=8;
         }
+    }
+
+    private static void teleport(Minecraft mc, ResourceKey<Level> dimension, int y) {
+        var server = Objects.requireNonNull(mc.getSingleplayerServer());
+        var playerId = mc.player.getUUID();
+        server.execute(() -> {
+            var destination = Objects.requireNonNull(server.getLevel(dimension));
+            var player = Objects.requireNonNull(server.getPlayerList().getPlayer(playerId));
+            player.teleportTo(destination, .5, y, .5, Set.of(), 0, 0, true);
+        });
     }
     private void press(Minecraft mc,String key) {
         String label=net.minecraft.network.chat.Component.translatable(key).getString();

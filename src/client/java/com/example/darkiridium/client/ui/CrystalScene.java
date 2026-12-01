@@ -34,16 +34,32 @@ public final class CrystalScene {
     }
 
     static void render(GuiGraphics graphics, SceneBounds bounds, float pointerX, float pointerY) {
-        buildMesh(bounds, pointerX, pointerY, CrystalPalette.selected(), new Matrix3x2f(graphics.pose())).submit(graphics);
+        render(graphics, bounds, pointerX, pointerY, 0, 0);
+    }
+
+    static void render(GuiGraphics graphics, SceneBounds bounds, float pointerX, float pointerY,
+                       float idlePhase, float impulse) {
+        buildMesh(bounds, pointerX, pointerY, idlePhase, impulse, CrystalPalette.selected(),
+                new Matrix3x2f(graphics.pose())).submit(graphics);
     }
 
     static GuiMesh buildMesh(SceneBounds bounds, float pointerX, float pointerY, CrystalPalette palette, Matrix3x2f pose) {
+        return buildMesh(bounds, pointerX, pointerY, 0, 0, palette, pose);
+    }
+
+    static GuiMesh buildMesh(SceneBounds bounds, float pointerX, float pointerY, float idlePhase, float impulse,
+                             CrystalPalette palette, Matrix3x2f pose) {
         GuiMesh mesh = new GuiMesh(pose, bounds.x(), bounds.y(), bounds.width(), bounds.height());
         if (bounds.size() < 1) return mesh;
 
-        backdrop(mesh, bounds);
-        float yaw = -.12f + Math.clamp(pointerX, -.5f, .5f) * .20f;
-        float pitch = -.12f + Math.clamp(pointerY, -.5f, .5f) * .10f;
+        float kick = Math.clamp(impulse, 0f, 1f);
+        backdrop(mesh, bounds, kick);
+        float driftYaw = (float) Math.sin(idlePhase * .72f) * .045f;
+        float driftPitch = (float) Math.sin(idlePhase * .47f) * .022f;
+        float kickYaw = (float) Math.sin(kick * Math.PI) * .14f;
+        float kickPitch = -kick * .05f;
+        float yaw = -.12f + Math.clamp(pointerX, -.5f, .5f) * .20f + driftYaw + kickYaw;
+        float pitch = -.12f + Math.clamp(pointerY, -.5f, .5f) * .10f + driftPitch + kickPitch;
         var view = new Matrix4f().rotateX(pitch).rotateY(yaw);
         List<Face> faces = new ArrayList<>(CLUSTER.size());
         for (Surface surface : CLUSTER) {
@@ -60,10 +76,10 @@ public final class CrystalScene {
         return mesh;
     }
 
-    private static void backdrop(GuiMesh mesh, SceneBounds bounds) {
+    private static void backdrop(GuiMesh mesh, SceneBounds bounds, float impulse) {
         float size = bounds.size();
         mesh.halo(bounds.centerX(), bounds.centerY() + size * .10f, size * 2.08f, size * 1.77f,
-                IridiumUi.opacity(MainMenuStyle.VIOLET, .11f));
+                IridiumUi.opacity(MainMenuStyle.VIOLET, .11f + .06f * impulse));
         mesh.halo(bounds.centerX(), bounds.centerY() + size * 1.26f, size * 1.31f, size * .24f,
                 IridiumUi.opacity(MainMenuStyle.BACKGROUND, .65f));
     }

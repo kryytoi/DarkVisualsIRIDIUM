@@ -119,19 +119,22 @@ public final class IridiumButton extends Button {
     private void renderMainMenu(GuiGraphics graphics, float elapsed) {
         boolean primary = tone == Tone.PRIMARY;
         boolean quiet = tone == Tone.QUIET;
+        boolean danger = tone == Tone.DANGER;
         boolean held = armed && active && isHovered();
         press += ((held ? 1 : 0) - press) * (1 - (float) Math.exp(-elapsed * 30));
 
         boolean keyboardFocus = isFocused() && active && !Minecraft.getInstance().getLastInputType().isMouse();
         float highlight = keyboardFocus ? 1 : hover;
         int base = primary ? IridiumUi.blend(MainMenuStyle.RAISED, MainMenuStyle.VIOLET, .73f)
-                : quiet ? MainMenuStyle.SURFACE : MainMenuStyle.RAISED;
+                : (quiet || danger) ? MainMenuStyle.SURFACE : MainMenuStyle.RAISED;
         int over = primary ? MainMenuStyle.VIOLET
+                : danger ? IridiumUi.blend(MainMenuStyle.SURFACE, MainMenuStyle.ERROR, .16f)
                 : IridiumUi.blend(MainMenuStyle.RAISED, MainMenuStyle.VIOLET, .12f);
         int fill = IridiumUi.blend(IridiumUi.blend(base, over, highlight), MainMenuStyle.BACKGROUND, .21f * press);
         int ink = !active ? IridiumUi.blend(MainMenuStyle.SECONDARY, MainMenuStyle.BACKGROUND, .35f)
-                : primary ? MainMenuStyle.BACKGROUND : IridiumUi.blend(
-                        quiet ? MainMenuStyle.SECONDARY : MainMenuStyle.TEXT, MainMenuStyle.TEXT, highlight);
+                : primary ? MainMenuStyle.BACKGROUND
+                : danger ? IridiumUi.blend(MainMenuStyle.SECONDARY, MainMenuStyle.ERROR, highlight)
+                : IridiumUi.blend(quiet ? MainMenuStyle.SECONDARY : MainMenuStyle.TEXT, MainMenuStyle.TEXT, highlight);
         int x = getX(), y = getY();
         float cx = x + width / 2f, cy = y + height / 2f;
         graphics.pose().pushMatrix();
@@ -139,8 +142,12 @@ public final class IridiumButton extends Button {
         graphics.pose().scale(1 - .025f * press);
         graphics.pose().translate(-cx, -cy);
         IridiumUi.surface(graphics, x, y, width, height, IridiumUi.opacity(fill, alpha));
-        if (!primary) IridiumUi.outline(graphics, x, y, width, height,
-                IridiumUi.opacity(MainMenuStyle.DIVIDER, alpha * (.22f + .33f * highlight)));
+        if (!primary) {
+            int border = danger ? IridiumUi.blend(MainMenuStyle.DIVIDER, MainMenuStyle.ERROR, .45f * highlight)
+                    : MainMenuStyle.DIVIDER;
+            IridiumUi.outline(graphics, x, y, width, height,
+                    IridiumUi.opacity(border, alpha * (.22f + .33f * highlight)));
+        }
         int iconSize = Math.min(14, height - 3);
         int padding = height < 22 ? 8 : 12;
         int textX = x + padding + iconSize + 10;

@@ -2,6 +2,7 @@ package com.example.darkiridium.client.ui;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,8 +29,12 @@ public final class CrystalPaletteStore {
             Files.writeString(temporary, palette.id() + "\n", StandardCharsets.UTF_8);
             try {
                 Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException exception) {
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException | AccessDeniedException exception) {
+                try {
+                    Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AccessDeniedException retryFailure) {
+                    Files.writeString(file, palette.id() + "\n", StandardCharsets.UTF_8);
+                }
             }
         } finally {
             Files.deleteIfExists(temporary);

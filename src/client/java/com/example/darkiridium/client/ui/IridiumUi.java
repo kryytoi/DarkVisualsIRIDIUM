@@ -144,6 +144,11 @@ public final class IridiumUi {
     }
 
     public static void icon(GuiGraphics graphics, String icon, int x, int y, int size, int color) {
+        if ("glasses".equals(icon)) {
+            graphics.blit(RenderPipelines.GUI_TEXTURED, Darkiridium.id("textures/gui/clickgui/glasses.png"),
+                    x, y, 0, 0, size, size, 192, 192, 192, 192, color);
+            return;
+        }
         graphics.blit(RenderPipelines.GUI_TEXTURED, Darkiridium.id("textures/gui/icons/" + icon + ".png"),
                 x, y, 0, 0, size, size, 128, 128, 128, 128, color);
     }
@@ -159,6 +164,39 @@ public final class IridiumUi {
         graphics.pose().translate(x - ink.left() * scale, y - ink.top() * scale);
         graphics.pose().scale(scale, scale);
         graphics.drawString(Minecraft.getInstance().font, styled(text, face), 0, 0, color, false);
+        graphics.pose().popMatrix();
+    }
+
+    static void shimmerLabel(GuiGraphics graphics, String prefix, String shimmer, float x, float y, float scale,
+                             int baseColor, CrystalPalette palette, float phase, float alpha, Face face) {
+        if (alpha <= 0) return;
+        TextBounds ink = bounds(text(prefix + shimmer), face);
+        var font = Minecraft.getInstance().font;
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x - ink.left() * scale, y - ink.top() * scale);
+        graphics.pose().scale(scale, scale);
+        float cursor = 0;
+        if (!prefix.isEmpty()) {
+            graphics.drawString(font, styled(text(prefix), face), 0, 0, opacity(baseColor, alpha), false);
+            for (int i = 0; i < prefix.length();) {
+                int cp = prefix.codePointAt(i);
+                cursor += advance(cp, face);
+                i += Character.charCount(cp);
+            }
+        }
+        int bright = blend(palette.highlight(), baseColor, .38f);
+        int index = 0;
+        for (int i = 0; i < shimmer.length();) {
+            int cp = shimmer.codePointAt(i);
+            String glyph = new String(Character.toChars(cp));
+            float wave = .5f + .5f * (float) Math.sin(phase * 2.4f - index * .55f);
+            int tone = blend(palette.body(), palette.highlight(), .35f + .65f * wave);
+            int color = opacity(blend(tone, bright, wave * wave), alpha);
+            graphics.drawString(font, styled(text(glyph), face), Math.round(cursor), 0, color, false);
+            cursor += advance(cp, face);
+            i += Character.charCount(cp);
+            index++;
+        }
         graphics.pose().popMatrix();
     }
 

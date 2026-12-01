@@ -11,7 +11,8 @@ public final class HudFeature extends BaseFeature {
         WATERMARK("watermark", 0, 0), POTIONS("potions", 1, 0), NEAR("near", 1, .22),
         KEYBINDS("keybinds", 0, .22), COOLDOWNS("cooldowns", 0, .47),
         NOTIFICATIONS("notifications", 1, .60), TARGET("target", .5, .76),
-        ARMOR("armor", .5, .94), MUSIC("music", 0, .94), INVENTORY("inventory", 1, .94), PEARL_CAM("pearl_cam", .5, .13);
+        ARMOR("armor", .5, .94), MUSIC("music", 0, .94), INVENTORY("inventory", 1, .94),
+        PEARL_CAM("pearl_cam", .5, .13), RADAR("radar", 0, .68);
         public final String id;
         final double x, y;
         Element(String id, double x, double y) { this.id=id; this.x=x; this.y=y; }

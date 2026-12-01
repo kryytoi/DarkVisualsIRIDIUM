@@ -1,4 +1,4 @@
-[21:33:02] [Test worker/WARN]: Could not load ClickGUI preferences
+[15:07:37] [Test worker/WARN]: Could not load ClickGUI preferences
 java.io.IOException: Invalid configuration file
 	at com.example.darkiridium.client.clickgui.ClickGuiStore.read(ClickGuiStore.java:109)
 	at com.example.darkiridium.client.clickgui.ClickGuiStore.load(ClickGuiStore.java:72)

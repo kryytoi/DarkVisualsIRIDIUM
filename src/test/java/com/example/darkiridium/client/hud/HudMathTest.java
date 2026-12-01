@@ -25,4 +25,14 @@ class HudMathTest {
         assertEquals(1,HudMath.normalized(1000,640,200)); assertEquals(0,HudMath.normalized(-2,640,200));
         assertEquals(.5,HudMath.normalized(220,640,200));
     }
+    @Test void radarProjectsAndClampsRelativeTargets() {
+        var ahead = HudMath.radarPoint(0, 28, 0, 56, 40);
+        assertFalse(ahead.clamped());
+        assertEquals(0, ahead.x(), 1e-4);
+        assertEquals(-20, ahead.y(), 1e-4);
+
+        var far = HudMath.radarPoint(-200, 0, 0, 56, 40);
+        assertTrue(far.clamped());
+        assertEquals(40, Math.hypot(far.x(), far.y()), 1e-4);
+    }
 }

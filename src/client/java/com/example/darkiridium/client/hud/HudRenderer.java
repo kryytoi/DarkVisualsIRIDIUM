@@ -3,26 +3,33 @@ package com.example.darkiridium.client.hud;
 import com.example.darkiridium.Darkiridium;
 import com.example.darkiridium.client.clickgui.ClickGuiManager;
 import com.example.darkiridium.client.clickgui.GuiStyle;
+import com.example.darkiridium.client.clickgui.GuiTheme;
+import com.example.darkiridium.client.clickgui.MarkerWorld;
+import com.example.darkiridium.client.clickgui.WorldMarker;
 import com.example.darkiridium.client.feature.FeatureBinds;
 import com.example.darkiridium.client.media.MediaArtwork;
 import com.example.darkiridium.client.media.NowPlayingBridge;
 import com.example.darkiridium.client.mixin.CooldownInstanceAccessor;
 import com.example.darkiridium.client.mixin.ItemCooldownsAccessor;
 import com.example.darkiridium.client.render.GlassPipeline;
+import com.example.darkiridium.client.ui.GuiMesh;
 import com.example.darkiridium.client.ui.IridiumUi;
 import com.example.darkiridium.client.ui.IridiumUi.Face;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.*;
@@ -57,17 +64,20 @@ public final class HudRenderer {
     private static final List<Icon> MEDIA_ICONS = List.of(Icon.PREVIOUS, Icon.STOP, Icon.NEXT);
     private static final Minecraft MC = Minecraft.getInstance();
 
-    private static final Identifier PANEL_SPRITE = Darkiridium.id("hud_panel");
-    private static final int PANEL = 0xFF171719;
-    private static final int TEXT = 0xFFF2F0F2;
-    private static final int MUTED = 0xFFB5B2BD;
-    private static final int RULE = 0x23D4CDDD;
-    private static final int CONTROL = 0xFF252429;
+    private static final int DEFAULT_SURFACE = 0xFF1C1826;
+    private static final int DEFAULT_RAISED = 0xFF282136;
+    private static final int DEFAULT_DIVIDER = 0xFF443954;
+    private static final int DEFAULT_TEXT = 0xFFF2EEFA;
+    private static final int DEFAULT_SECONDARY = 0xFFB9AEC9;
+    private static final int DEFAULT_VIOLET = 0xFFB397F5;
+    private static final int SUCCESS = 0xFF9AC5A7;
+    private static final int ERROR = 0xFFF2A1B7;
+
     private static final int INSET = 10;
-    private static final int HEADER = 25;
-    private static final int ROW = 17;
-    private static final float BODY_SIZE = .93f;
-    private static final float DETAIL_SIZE = .82f;
+    private static final int HEADER = 27;
+    private static final int ROW = 18;
+    private static final float BODY_SIZE = .92f;
+    private static final float DETAIL_SIZE = .80f;
     private static float unit, baseUnit;
     private static int viewportWidth, viewportHeight;
 
@@ -117,12 +127,43 @@ public final class HudRenderer {
                 case COOLDOWNS -> cooldowns(graphics, partial, editor);
                 case NOTIFICATIONS -> notifications(graphics, editor);
                 case TARGET -> target(graphics, editor);
-                case ARMOR -> armor(graphics);
+                case ARMOR -> armor(graphics, editor);
                 case MUSIC -> music(graphics, editor);
                 case INVENTORY -> inventory(graphics, editor);
                 case PEARL_CAM -> pearlCam(graphics, editor);
+                case RADAR -> radar(graphics);
             }
         }
+    }
+
+    private static boolean isDefaultTheme() {
+        return "iridium".equals(ClickGuiManager.get().theme().id());
+    }
+
+    private static int surfaceColor() {
+        return isDefaultTheme() ? DEFAULT_SURFACE : ClickGuiManager.get().theme().surface();
+    }
+
+    private static int raisedColor() {
+        if (isDefaultTheme()) return DEFAULT_RAISED;
+        GuiTheme t = ClickGuiManager.get().theme();
+        return GuiTheme.blend(t.surface(), t.text(), .08f);
+    }
+
+    private static int borderColor() {
+        return isDefaultTheme() ? DEFAULT_DIVIDER : ClickGuiManager.get().theme().outline();
+    }
+
+    private static int textColor() {
+        return isDefaultTheme() ? DEFAULT_TEXT : ClickGuiManager.get().theme().text();
+    }
+
+    private static int secondaryColor() {
+        return isDefaultTheme() ? DEFAULT_SECONDARY : ClickGuiManager.get().theme().secondary();
+    }
+
+    private static int accent() {
+        return isDefaultTheme() ? DEFAULT_VIOLET : ClickGuiManager.get().theme().accent();
     }
 
     private static Rect begin(GuiGraphics g, HudFeature.Element element, int width, int height) {
@@ -137,12 +178,23 @@ public final class HudRenderer {
         g.pose().translate(x, y);
         g.pose().scale(unit, unit);
         float opacity = (float) FEATURE.opacity.number();
-        if (ClickGuiManager.get().style() == GuiStyle.LIQUID_GLASS && GlassPipeline.available()) {
-            GlassPipeline.request(x, y, w, h, 6 * unit, opacity * .7f, IridiumUi.opacity(PANEL, .9f), 1, 1, 0, 1);
-        } else {
-            g.blitSprite(RenderPipelines.GUI_TEXTURED, PANEL_SPRITE, 0, 0, width, height, IridiumUi.opacity(PANEL, opacity));
+        boolean glass = ClickGuiManager.get().style() == GuiStyle.LIQUID_GLASS && GlassPipeline.available();
+        int surface = surfaceColor();
+        if (glass) {
+            GlassPipeline.request(x, y, w, h, 7 * unit, opacity * .72f, IridiumUi.opacity(surface, .9f), 1, 1, 0, 1);
         }
+        var mesh = new GuiMesh(g, -2, -2, width + 4, height + 4);
+        if (!glass) mesh.roundedRect(0, 0, width, height, 7f, IridiumUi.opacity(surface, opacity));
+        mesh.roundedOutline(0, 0, width, height, 7f, 1f, IridiumUi.opacity(borderColor(), Math.min(1f, opacity + .12f)));
+        mesh.submit(g);
         return rect;
+    }
+
+    private static void pill(GuiGraphics g, float x, float y, float width, float height, float radius, int fill, int outline) {
+        var mesh = new GuiMesh(g, Math.round(x) - 2, Math.round(y) - 2, Math.round(width) + 4, Math.round(height) + 4);
+        if ((fill >>> 24) != 0) mesh.roundedRect(x, y, width, height, radius, fill);
+        if ((outline >>> 24) != 0) mesh.roundedOutline(x, y, width, height, radius, 1f, outline);
+        mesh.submit(g);
     }
 
     private static void icon(GuiGraphics g, Icon icon, int x, int y, int size, int color) {
@@ -180,24 +232,26 @@ public final class HudRenderer {
     }
 
     private static void heading(GuiGraphics g, Icon glyph, String title, int width) {
-        icon(g, glyph, INSET, 6, 12, MUTED);
-        line(g, fit(title, width - 39, BODY_SIZE, Face.BOLD), 28, 12.5f, BODY_SIZE, TEXT, Face.BOLD);
-        g.fill(INSET, 22, width - INSET, 23, RULE);
+        pill(g, INSET, 5, 16, 16, 4.5f, raisedColor(), IridiumUi.opacity(borderColor(), .7f));
+        icon(g, glyph, INSET + 3, 8, 10, accent());
+        line(g, fit(title, width - 44, BODY_SIZE, Face.BOLD), INSET + 22, 13f, BODY_SIZE, textColor(), Face.BOLD);
+        g.fill(INSET, 24, width - INSET, 25, IridiumUi.opacity(borderColor(), .65f));
     }
 
     private static String label(HudFeature.Element element) { return IridiumUi.tr(element.label()).getString(); }
 
     private static void empty(GuiGraphics g, String key, int width) {
         line(g, fit(IridiumUi.tr(key).getString(), width - 2 * INSET, DETAIL_SIZE, Face.REGULAR), INSET,
-                HEADER + ROW / 2f, DETAIL_SIZE, MUTED, Face.REGULAR);
+                HEADER + ROW / 2f, DETAIL_SIZE, secondaryColor(), Face.REGULAR);
     }
 
-    private static int accent() { return ClickGuiManager.get().theme().accent(); }
-
-    private static void bar(GuiGraphics g, int x, int y, int width, double fraction) {
-        g.fill(x, y, x + width, y + 2, RULE);
-        int fill = (int) Math.round(width * Math.clamp(fraction, 0, 1));
-        if (fill > 0) g.fill(x, y, x + fill, y + 2, accent());
+    private static void bar(GuiGraphics g, int x, int y, int width, int height, double fraction, int color) {
+        var mesh = new GuiMesh(g, x - 1, y - 1, width + 2, height + 2);
+        float radius = height / 2f;
+        mesh.roundedRect(x, y, width, height, radius, raisedColor());
+        float fill = (float) (width * Math.clamp(fraction, 0, 1));
+        if (fill >= 1f) mesh.roundedRect(x, y, Math.max(height, fill), height, radius, color);
+        mesh.submit(g);
     }
 
     private static void watermark(GuiGraphics g) {
@@ -205,18 +259,29 @@ public final class HudRenderer {
         var info = connection == null ? null : connection.getPlayerInfo(MC.player.getUUID());
         String title = "Dark Iridium";
         String fps = MC.getFps() + " fps";
-        String latency = info == null ? "—" : info.getLatency() + " ms";
-        int divider = (int) Math.ceil(26 + span(title, BODY_SIZE, Face.BOLD)) + INSET;
-        int pingIcon = (int) Math.ceil(divider + 26 + span(fps, DETAIL_SIZE, Face.REGULAR));
-        int width = (int) Math.ceil(pingIcon + 28 + span(latency, DETAIL_SIZE, Face.REGULAR));
-        begin(g, HudFeature.Element.WATERMARK, width, 27);
-        IridiumUi.logo(g, 8, 7, 13);
-        line(g, title, 26, 13.5f, BODY_SIZE, TEXT, Face.BOLD);
-        g.fill(divider, 7, divider + 1, 20, RULE);
-        icon(g, Icon.ACTIVITY, divider + 7, 8, 11, MUTED);
-        line(g, fps, divider + 21, 13.5f, DETAIL_SIZE, TEXT, Face.REGULAR);
-        icon(g, Icon.SIGNAL, pingIcon, 8, 11, MUTED);
-        line(g, latency, pingIcon + 15, 13.5f, DETAIL_SIZE, TEXT, Face.REGULAR);
+        int ping = info == null ? -1 : info.getLatency();
+        String latency = ping < 0 ? "—" : ping + " ms";
+        int pingColor = ping < 0 ? secondaryColor() : ping < 90 ? SUCCESS : ping < 180 ? accent() : ERROR;
+
+        int fpsPillW = (int) Math.ceil(span(fps, DETAIL_SIZE, Face.REGULAR)) + 22;
+        int pingPillW = (int) Math.ceil(span(latency, DETAIL_SIZE, Face.REGULAR)) + 22;
+        int titleX = 28;
+        int fpsX = (int) Math.ceil(titleX + span(title, BODY_SIZE, Face.BOLD)) + 10;
+        int pingX = fpsX + fpsPillW + 5;
+        int width = pingX + pingPillW + 8;
+
+        begin(g, HudFeature.Element.WATERMARK, width, 28);
+        pill(g, 7, 6, 16, 16, 4.5f, raisedColor(), IridiumUi.opacity(accent(), .45f));
+        IridiumUi.logo(g, 9, 8, 12, accent());
+        line(g, title, titleX, 14f, BODY_SIZE, textColor(), Face.BOLD);
+
+        pill(g, fpsX, 6, fpsPillW, 16, 4.5f, raisedColor(), IridiumUi.opacity(borderColor(), .7f));
+        icon(g, Icon.ACTIVITY, fpsX + 5, 9, 10, accent());
+        line(g, fps, fpsX + 17, 14f, DETAIL_SIZE, textColor(), Face.REGULAR);
+
+        pill(g, pingX, 6, pingPillW, 16, 4.5f, raisedColor(), IridiumUi.opacity(borderColor(), .7f));
+        icon(g, Icon.SIGNAL, pingX + 5, 9, 10, pingColor);
+        line(g, latency, pingX + 17, 14f, DETAIL_SIZE, textColor(), Face.REGULAR);
         g.pose().popMatrix();
     }
 
@@ -224,18 +289,22 @@ public final class HudRenderer {
         var effects = MC.player.getActiveEffects().stream()
                 .sorted(Comparator.comparingInt(MobEffectInstance::getDuration)).limit(12).toList();
         if (effects.isEmpty() && !editor) return;
-        int width = 162;
-        begin(g, HudFeature.Element.POTIONS, width, HEADER + Math.max(1, effects.size()) * ROW + 4);
+        int width = 168;
+        begin(g, HudFeature.Element.POTIONS, width, HEADER + Math.max(1, effects.size()) * ROW + 5);
         heading(g, Icon.EFFECTS, label(HudFeature.Element.POTIONS), width);
         if (effects.isEmpty()) empty(g, "darkiridium.hud.empty.potions", width);
-        int y = HEADER + 8;
+        int y = HEADER + 9;
         for (var effect : effects) {
             String name = effect.getEffect().value().getDisplayName().getString();
             if (effect.getAmplifier() > 0) name += " " + (effect.getAmplifier() + 1);
             String time = effect.isInfiniteDuration() ? "∞" : HudMath.time((effect.getDuration() + 19) / 20);
-            float available = width - 2 * INSET - 8 - span(time, DETAIL_SIZE, Face.REGULAR);
-            line(g, fit(name, available, BODY_SIZE, Face.REGULAR), INSET, y, BODY_SIZE, TEXT, Face.REGULAR);
-            right(g, time, width - INSET, y, DETAIL_SIZE, MUTED);
+            int pillW = (int) Math.ceil(span(time, DETAIL_SIZE, Face.REGULAR)) + 10;
+            int pillX = width - INSET - pillW;
+            boolean low = !effect.isInfiniteDuration() && effect.getDuration() < 200;
+            pill(g, pillX, y - 6, pillW, 12, 3.5f, raisedColor(), IridiumUi.opacity(low ? ERROR : borderColor(), .75f));
+            centered(g, time, pillX + pillW / 2f, y, DETAIL_SIZE, low ? ERROR : secondaryColor());
+            float available = pillX - INSET - 6;
+            line(g, fit(name, available, BODY_SIZE, Face.REGULAR), INSET, y, BODY_SIZE, textColor(), Face.REGULAR);
             y += ROW;
         }
         g.pose().popMatrix();
@@ -246,22 +315,25 @@ public final class HudRenderer {
                         && HudMath.nearby(p.distanceToSqr(MC.player)))
                 .sorted(Comparator.comparingDouble(p -> p.distanceToSqr(MC.player))).limit(8).toList();
         if (players.isEmpty() && !editor) return;
-        int width = 166;
-        begin(g, HudFeature.Element.NEAR, width, HEADER + Math.max(1, players.size()) * ROW + 4);
+        int width = 172;
+        begin(g, HudFeature.Element.NEAR, width, HEADER + Math.max(1, players.size()) * ROW + 5);
         heading(g, Icon.PERSON, label(HudFeature.Element.NEAR), width);
         if (players.isEmpty()) empty(g, "darkiridium.hud.empty.near", width);
-        int y = HEADER + 8;
+        int y = HEADER + 9;
         for (var player : players) {
-            String distance = Math.round(player.distanceTo(MC.player)) + " m";
-            int right = width - 28;
-            float available = right - INSET - 8 - span(distance, DETAIL_SIZE, Face.REGULAR);
-            line(g, fit(player.getName().getString(), available, BODY_SIZE, Face.REGULAR), INSET, y, BODY_SIZE, TEXT, Face.REGULAR);
-            right(g, distance, right, y, DETAIL_SIZE, MUTED);
+            double dist = player.distanceTo(MC.player);
+            String distance = Math.round(dist) + " m";
+            int pillW = (int) Math.ceil(span(distance, DETAIL_SIZE, Face.REGULAR)) + 8;
+            int pillX = width - 25 - pillW;
+            pill(g, pillX, y - 6, pillW, 12, 3.5f, raisedColor(), IridiumUi.opacity(borderColor(), .65f));
+            centered(g, distance, pillX + pillW / 2f, y, DETAIL_SIZE, dist <= 16 ? accent() : secondaryColor());
+            line(g, fit(player.getName().getString(), pillX - INSET - 6, BODY_SIZE, Face.REGULAR),
+                    INSET, y, BODY_SIZE, textColor(), Face.REGULAR);
             double angle = HudMath.bearing(player.getX() - MC.player.getX(), player.getZ() - MC.player.getZ(), MC.player.getYRot());
             g.pose().pushMatrix();
             g.pose().translate(width - 15, y);
             g.pose().rotate((float) angle);
-            icon(g, Icon.DIRECTION, -5, -5, 10, MUTED);
+            icon(g, Icon.DIRECTION, -5, -5, 10, dist <= 16 ? accent() : secondaryColor());
             g.pose().popMatrix();
             y += ROW;
         }
@@ -271,18 +343,18 @@ public final class HudRenderer {
     private static void keybinds(GuiGraphics g, boolean editor) {
         var active = ClickGuiManager.get().activeBinds().stream().limit(10).toList();
         if (active.isEmpty() && !editor) return;
-        int width = 152;
+        int width = 160;
         begin(g, HudFeature.Element.KEYBINDS, width, HEADER + Math.max(1, active.size()) * ROW + 6);
         heading(g, Icon.KEYS, label(HudFeature.Element.KEYBINDS), width);
         if (active.isEmpty()) empty(g, "darkiridium.hud.empty.keybinds", width);
-        int y = HEADER + 8;
+        int y = HEADER + 9;
         for (var feature : active) {
-            String key = fit(FeatureBinds.keyName(ClickGuiManager.get().bind(feature)).getString(), 44, DETAIL_SIZE, Face.REGULAR);
+            String key = fit(FeatureBinds.keyName(ClickGuiManager.get().bind(feature)).getString(), 46, DETAIL_SIZE, Face.REGULAR);
             String name = Component.translatable(feature.nameKey()).getString();
             int right = width - INSET, capsule = (int) Math.ceil(span(key, DETAIL_SIZE, Face.REGULAR)) + 10;
-            g.fill(right - capsule, y - 6, right, y + 6, CONTROL);
-            centered(g, key, right - capsule / 2f, y, DETAIL_SIZE, TEXT);
-            line(g, fit(name, right - capsule - INSET - 6, BODY_SIZE, Face.REGULAR), INSET, y, BODY_SIZE, TEXT, Face.REGULAR);
+            pill(g, right - capsule, y - 6, capsule, 12, 3.5f, raisedColor(), IridiumUi.opacity(accent(), .45f));
+            centered(g, key, right - capsule / 2f, y, DETAIL_SIZE, accent());
+            line(g, fit(name, right - capsule - INSET - 6, BODY_SIZE, Face.REGULAR), INSET, y, BODY_SIZE, textColor(), Face.REGULAR);
             y += ROW;
         }
         g.pose().popMatrix();
@@ -311,19 +383,25 @@ public final class HudRenderer {
         });
         cooldowns.sort(Comparator.comparingInt(Cooldown::remaining));
         if (cooldowns.isEmpty() && !editor) return;
-        int width = 164;
-        begin(g, HudFeature.Element.COOLDOWNS, width, HEADER + Math.max(1, Math.min(8, cooldowns.size())) * 23 + 4);
+        int width = 172;
+        begin(g, HudFeature.Element.COOLDOWNS, width, HEADER + Math.max(1, Math.min(8, cooldowns.size())) * 24 + 4);
         heading(g, Icon.TIMER, label(HudFeature.Element.COOLDOWNS), width);
         if (cooldowns.isEmpty()) empty(g, "darkiridium.hud.empty.cooldowns", width);
-        int y = HEADER + 7;
+        int y = HEADER + 9;
         for (var cooldown : cooldowns.stream().limit(8).toList()) {
             String seconds = String.format(Locale.ROOT, "%.1f s", Math.max(0, cooldown.remaining() - partial) / 20f);
-            float available = width - 2 * INSET - 8 - span(seconds, DETAIL_SIZE, Face.REGULAR);
+            g.pose().pushMatrix();
+            g.pose().translate(INSET, y - 6);
+            g.pose().scale(.75f, .75f);
+            g.renderItem(cooldown.item(), 0, 0);
+            g.pose().popMatrix();
+
+            float available = width - INSET * 2 - 16 - 8 - span(seconds, DETAIL_SIZE, Face.REGULAR);
             line(g, fit(cooldown.item().getHoverName().getString(), available, BODY_SIZE, Face.REGULAR),
-                    INSET, y, BODY_SIZE, TEXT, Face.REGULAR);
-            right(g, seconds, width - INSET, y, DETAIL_SIZE, MUTED);
-            bar(g, INSET, y + 8, width - 2 * INSET, cooldown.remaining() / (double) Math.max(1, cooldown.duration()));
-            y += 23;
+                    INSET + 16, y, BODY_SIZE, textColor(), Face.REGULAR);
+            right(g, seconds, width - INSET, y, DETAIL_SIZE, secondaryColor());
+            bar(g, INSET, y + 8, width - 2 * INSET, 3, cooldown.remaining() / (double) Math.max(1, cooldown.duration()), accent());
+            y += 24;
         }
         g.pose().popMatrix();
     }
@@ -332,17 +410,18 @@ public final class HudRenderer {
         long now = System.nanoTime();
         NOTICES.removeIf(notice -> now - notice.time() > 4_000_000_000L);
         if (NOTICES.isEmpty() && !editor) return;
-        int width = 182, y = 12;
+        int width = 190, y = 13;
         begin(g, HudFeature.Element.NOTIFICATIONS, width, 8 + Math.max(1, NOTICES.size()) * ROW);
+        pill(g, 5, 5, 2, 8 + Math.max(1, NOTICES.size()) * ROW - 10, 1f, accent(), 0);
         if (NOTICES.isEmpty()) {
-            icon(g, Icon.BELL, INSET, 6, 12, MUTED);
-            line(g, label(HudFeature.Element.NOTIFICATIONS), 28, y, BODY_SIZE, MUTED, Face.REGULAR);
+            icon(g, Icon.BELL, INSET + 2, 7, 11, accent());
+            line(g, label(HudFeature.Element.NOTIFICATIONS), INSET + 18, y, BODY_SIZE, secondaryColor(), Face.REGULAR);
         }
         for (var notice : NOTICES) {
             float alpha = Math.clamp((4_000_000_000L - (now - notice.time())) / 350_000_000f, 0, 1);
-            icon(g, Icon.BELL, INSET, y - 6, 12, IridiumUi.opacity(MUTED, alpha));
-            line(g, fit(notice.text().getString(), width - 38, BODY_SIZE, Face.REGULAR),
-                    28, y, BODY_SIZE, IridiumUi.opacity(TEXT, alpha), Face.REGULAR);
+            icon(g, Icon.BELL, INSET + 2, y - 5, 11, IridiumUi.opacity(accent(), alpha));
+            line(g, fit(notice.text().getString(), width - INSET - 26, BODY_SIZE, Face.REGULAR),
+                    INSET + 18, y, BODY_SIZE, IridiumUi.opacity(textColor(), alpha), Face.REGULAR);
             y += ROW;
         }
         g.pose().popMatrix();
@@ -354,91 +433,151 @@ public final class HudRenderer {
             if (!editor) return;
             player = MC.player;
         }
-        int width = 160;
-        Rect rect = begin(g, HudFeature.Element.TARGET, width, 64);
-        heading(g, Icon.TARGET, player.getName().getString(), width);
+        int width = 176;
+        Rect rect = begin(g, HudFeature.Element.TARGET, width, 70);
+
+        PlayerSkin skin = player.getSkin();
+        if (skin == null && MC.getConnection() != null) {
+            var info = MC.getConnection().getPlayerInfo(player.getUUID());
+            if (info != null) skin = info.getSkin();
+        }
+        if (skin == null) skin = DefaultPlayerSkin.get(player.getGameProfile());
+        pill(g, INSET, 6, 16, 16, 4f, raisedColor(), IridiumUi.opacity(borderColor(), .75f));
+        PlayerFaceRenderer.draw(g, skin, INSET + 1, 7, 14, 0xFFFFFFFF);
+
         float hp = player.getHealth() + player.getAbsorptionAmount();
+        float maxHp = Math.max(1, player.getMaxHealth());
+        double hpRatio = Math.clamp(hp / maxHp, 0, 1);
+        int hpColor = hpRatio > .6 ? SUCCESS : hpRatio > .3 ? accent() : ERROR;
         String health = String.format(Locale.ROOT, "%.1f / %.1f", hp, player.getMaxHealth());
-        int healthWidth = (int) Math.ceil(span(health, DETAIL_SIZE, Face.REGULAR));
-        right(g, health, width - INSET, 32, DETAIL_SIZE, TEXT);
-        bar(g, INSET, 31, width - 2 * INSET - healthWidth - 8, hp / Math.max(1, player.getMaxHealth()));
+        int hpPillW = (int) Math.ceil(span(health, DETAIL_SIZE, Face.REGULAR)) + 10;
+        int hpPillX = width - INSET - hpPillW;
+        pill(g, hpPillX, 7, hpPillW, 14, 4f, raisedColor(), IridiumUi.opacity(hpColor, .5f));
+        centered(g, health, hpPillX + hpPillW / 2f, 14, DETAIL_SIZE, hpColor);
+
+        line(g, fit(player.getName().getString(), hpPillX - INSET - 24, BODY_SIZE, Face.BOLD),
+                INSET + 21, 14, BODY_SIZE, textColor(), Face.BOLD);
+
+        bar(g, INSET, 28, width - 2 * INSET, 4, hpRatio, hpColor);
+        g.fill(INSET, 37, width - INSET, 38, IridiumUi.opacity(borderColor(), .5f));
+
         int x = INSET;
         for (var gear : ARMOR) {
             var stack = player.getItemBySlot(gear.slot());
-            icon(g, gear.icon(), x + 3, 44, 12, stack.isEmpty() ? RULE : MUTED);
-            rememberItem(rect, stack, x, 43, 18, 16, editor);
-            x += 19;
+            itemCell(g, rect, stack, gear.icon(), x, 43, 18, 18, false, editor);
+            x += 21;
         }
-        itemCell(g, rect, player.getOffhandItem(), 108, 43, 19, 16, false, editor);
-        itemCell(g, rect, player.getMainHandItem(), 131, 43, 19, 16, false, editor);
+        itemCell(g, rect, player.getOffhandItem(), Icon.SHIELD, width - INSET - 40, 43, 18, 18, false, editor);
+        itemCell(g, rect, player.getMainHandItem(), Icon.TARGET, width - INSET - 18, 43, 18, 18, false, editor);
         g.pose().popMatrix();
     }
 
-    private static void armor(GuiGraphics g) {
-        int width = 120;
-        begin(g, HudFeature.Element.ARMOR, width, 51);
+    private static void armor(GuiGraphics g, boolean editor) {
+        int width = 128;
+        Rect rect = begin(g, HudFeature.Element.ARMOR, width, 63);
         heading(g, Icon.SHIELD, label(HudFeature.Element.ARMOR), width);
         int x = INSET;
         for (var gear : ARMOR) {
             var stack = MC.player.getItemBySlot(gear.slot());
-            icon(g, gear.icon(), x + 6, 27, 11, stack.isEmpty() ? MUTED : TEXT);
-            String durability = stack.isEmpty() ? "—" : HudMath.durability(stack.getMaxDamage(), stack.getDamageValue()) + "%";
-            centered(g, durability, x + 12, 43, DETAIL_SIZE, MUTED);
-            x += 25;
+            pill(g, x, 29, 24, 27, 4.5f, raisedColor(), IridiumUi.opacity(borderColor(), .7f));
+            if (!stack.isEmpty()) {
+                g.pose().pushMatrix();
+                g.pose().translate(x + 6, 31);
+                g.pose().scale(.75f, .75f);
+                g.renderItem(stack, 0, 0);
+                g.pose().popMatrix();
+                rememberItem(rect, stack, x, 29, 24, 27, editor);
+            } else {
+                icon(g, gear.icon(), x + 7, 33, 10, IridiumUi.opacity(secondaryColor(), .45f));
+            }
+            int pct = stack.isEmpty() ? -1 : HudMath.durability(stack.getMaxDamage(), stack.getDamageValue());
+            String durability = pct < 0 ? "—" : pct + "%";
+            int color = pct < 0 ? secondaryColor() : pct >= 60 ? SUCCESS : pct >= 25 ? textColor() : ERROR;
+            centered(g, durability, x + 12, 49, DETAIL_SIZE, color);
+            x += 28;
         }
         g.pose().popMatrix();
     }
 
     private static void pearlCam(GuiGraphics g, boolean editor) {
         if (!PearlCam.available(MC) && !editor) return;
-        begin(g, HudFeature.Element.PEARL_CAM, 176, 96);
+        begin(g, HudFeature.Element.PEARL_CAM, 176, 98);
         heading(g, Icon.TARGET, label(HudFeature.Element.PEARL_CAM), 176);
-        PearlCam.draw(g, accent(), MUTED);
+        PearlCam.draw(g, accent(), secondaryColor());
+        g.pose().popMatrix();
+    }
+
+    private static void radar(GuiGraphics g) {
+        int width = 104, height = 118;
+        begin(g, HudFeature.Element.RADAR, width, height);
+        heading(g, Icon.DIRECTION, label(HudFeature.Element.RADAR), width);
+        float cx = width / 2f, cy = HEADER + (height - HEADER) / 2f;
+        float radius = 38f;
+        double range = 56.0;
+
+        var mesh = new GuiMesh(g, 4, HEADER, width - 8, height - HEADER - 4);
+        mesh.roundedRect(cx - radius - 2, cy - radius - 2, (radius + 2) * 2, (radius + 2) * 2, radius + 2, raisedColor());
+        mesh.ring(cx, cy, radius, 1f, IridiumUi.opacity(borderColor(), .85f));
+        mesh.ring(cx, cy, radius * .5f, .85f, IridiumUi.opacity(borderColor(), .45f));
+        mesh.rect(cx - radius, cy - .4f, radius * 2, .8f, IridiumUi.opacity(borderColor(), .35f));
+        mesh.rect(cx - .4f, cy - radius, .8f, radius * 2, IridiumUi.opacity(borderColor(), .35f));
+
+        String world = MarkerWorld.current(MC);
+        String dim = MarkerWorld.dimension(MC);
+        float yaw = MC.player.getYRot();
+        double px = MC.player.getX(), pz = MC.player.getZ();
+
+        if (world != null) {
+            for (WorldMarker marker : ClickGuiManager.get().markers()) {
+                if (!marker.visible() || !marker.belongsTo(world, dim)) continue;
+                var pt = HudMath.radarPoint(marker.x() + 0.5 - px, marker.z() + 0.5 - pz, yaw, range, radius - 2);
+                int mc = marker.color() != 0 ? marker.color() : SUCCESS;
+                mesh.disc(cx + pt.x(), cy + pt.y(), pt.clamped() ? 2.8f : 3.2f, mc);
+            }
+        }
+
+        for (var other : MC.level.players()) {
+            if (other == MC.player || other.isSpectator() || !other.isAlive()) continue;
+            if (!HudMath.nearby(other.distanceToSqr(MC.player))) continue;
+            var pt = HudMath.radarPoint(other.getX() - px, other.getZ() - pz, yaw, range, radius - 2);
+            mesh.disc(cx + pt.x(), cy + pt.y(), 2.8f, ERROR);
+        }
+
+        // Player center chevron pointing forward (up).
+        mesh.triangle(cx, cy - 3.6f, cx - 2.6f, cy + 2.6f, cx + 2.6f, cy + 2.6f,
+                textColor(), textColor(), textColor());
+        mesh.submit(g);
         g.pose().popMatrix();
     }
 
     private static void inventory(GuiGraphics g, boolean editor) {
-        int width = 187;
-        Rect rect = begin(g, HudFeature.Element.INVENTORY, width, 119);
+        int width = 196;
+        Rect rect = begin(g, HudFeature.Element.INVENTORY, width, 120);
         heading(g, Icon.GRID, label(HudFeature.Element.INVENTORY), width);
         for (int slot = 0; slot < 36; slot++) {
             int row = slot < 9 ? 3 : (slot - 9) / 9, col = slot % 9;
-            int x = 9 + col * 19, y = 28 + row * 20 + (row == 3 ? 3 : 0);
-            itemCell(g, rect, MC.player.getInventory().getItem(slot), x, y, 17, 18, row == 3, editor);
+            int x = 9 + col * 20, y = 30 + row * 20 + (row == 3 ? 4 : 0);
+            itemCell(g, rect, MC.player.getInventory().getItem(slot), null, x, y, 18, 18, row == 3, editor);
         }
         g.pose().popMatrix();
     }
 
-    private static void itemCell(GuiGraphics g, Rect panel, ItemStack stack, int x, int y, int width, int height,
-                                 boolean quickAccess, boolean editor) {
-        g.fill(x, y, x + width, y + height, CONTROL);
-        if (quickAccess) g.fill(x, y + height - 1, x + width, y + height, RULE);
-        if (stack.isEmpty()) return;
-        String name = stack.getHoverName().getString();
-        String token = initials(name);
-        float size = Math.min(.73f, (width - 2) / Math.max(1, span(token, 1, Face.REGULAR)));
-        boolean stacked = stack.getCount() > 1;
-        centered(g, token, x + width / 2f, y + height * (stacked ? .28f : .48f), size, TEXT);
-        if (stacked) centered(g, Integer.toString(stack.getCount()), x + width / 2f, y + height * .72f, .71f, MUTED);
+    private static void itemCell(GuiGraphics g, Rect panel, ItemStack stack, Icon fallbackIcon, int x, int y,
+                                 int width, int height, boolean quickAccess, boolean editor) {
+        int border = quickAccess ? IridiumUi.opacity(accent(), .42f) : IridiumUi.opacity(borderColor(), .55f);
+        pill(g, x, y, width, height, 3.5f, raisedColor(), border);
+        if (stack.isEmpty()) {
+            if (fallbackIcon != null) {
+                icon(g, fallbackIcon, x + (width - 10) / 2, y + (height - 10) / 2, 10,
+                        IridiumUi.opacity(secondaryColor(), .4f));
+            }
+            return;
+        }
+        int ix = x + (width - 16) / 2;
+        int iy = y + (height - 16) / 2;
+        g.renderItem(stack, ix, iy);
+        g.renderItemDecorations(MC.font, stack, ix, iy);
         rememberItem(panel, stack, x, y, width, height, editor);
-    }
-
-    private static String initials(String name) {
-        var letters = new StringBuilder();
-        boolean wordStart = true;
-        for (int i = 0; i < name.length() && letters.length() < 2;) {
-            int cp = name.codePointAt(i);
-            i += Character.charCount(cp);
-            if (Character.isLetterOrDigit(cp)) {
-                if (wordStart) letters.appendCodePoint(Character.toUpperCase(cp));
-                wordStart = false;
-            } else wordStart = true;
-        }
-        if (letters.codePointCount(0, letters.length()) == 1) {
-            int[] prefix = name.codePoints().filter(Character::isLetterOrDigit).limit(2).toArray();
-            if (prefix.length == 2) letters.appendCodePoint(Character.toUpperCase(prefix[1]));
-        }
-        return letters.toString();
     }
 
     private static void rememberItem(Rect panel, ItemStack stack, int x, int y, int width, int height, boolean editor) {
@@ -464,27 +603,27 @@ public final class HudRenderer {
         NowPlayingBridge.ensureStarted();
         var current = NowPlayingBridge.getCurrent();
         if (current == null && !editor) return;
-        int width = 185;
-        Rect rect = begin(g, HudFeature.Element.MUSIC, width, 77);
+        int width = 192;
+        Rect rect = begin(g, HudFeature.Element.MUSIC, width, 80);
         var cover = MediaArtwork.get(current);
-        g.fill(INSET, 9, INSET + 29, 38, CONTROL);
-        if (cover != null) g.blit(RenderPipelines.GUI_TEXTURED, cover, INSET, 9, 0, 0, 29, 29, 40, 40, 40, 40);
-        else icon(g, Icon.NOTE, INSET + 7, 16, 15, MUTED);
+        pill(g, INSET, 9, 30, 30, 5f, raisedColor(), IridiumUi.opacity(borderColor(), .8f));
+        if (cover != null) g.blit(RenderPipelines.GUI_TEXTURED, cover, INSET + 1, 10, 0, 0, 28, 28, 40, 40, 40, 40);
+        else icon(g, Icon.NOTE, INSET + 8, 17, 14, accent());
         String title = current == null ? IridiumUi.tr("darkiridium.hud.empty.music").getString() : current.title;
         String artist = current == null ? "Windows Media" : current.artist.isBlank() ? current.app : current.artist;
-        line(g, fit(title, width - 57, BODY_SIZE, Face.BOLD), 47, 15, BODY_SIZE, TEXT, Face.BOLD);
-        line(g, fit(artist, width - 57, DETAIL_SIZE, Face.REGULAR), 47, 30, DETAIL_SIZE, MUTED, Face.REGULAR);
+        line(g, fit(title, width - 60, BODY_SIZE, Face.BOLD), 48, 16, BODY_SIZE, textColor(), Face.BOLD);
+        line(g, fit(artist, width - 60, DETAIL_SIZE, Face.REGULAR), 48, 30, DETAIL_SIZE, secondaryColor(), Face.REGULAR);
         String position = current == null ? "—" : HudMath.time(current.smoothedPositionSec());
         String duration = current == null ? "—" : HudMath.time(current.durationSec);
-        line(g, position, INSET, 48, DETAIL_SIZE, MUTED, Face.REGULAR);
-        right(g, duration, width - INSET, 48, DETAIL_SIZE, MUTED);
+        line(g, position, INSET, 49, DETAIL_SIZE, secondaryColor(), Face.REGULAR);
+        right(g, duration, width - INSET, 49, DETAIL_SIZE, secondaryColor());
         double progress = current != null && current.durationMs > 0 ? current.smoothedPositionMs() / (double) current.durationMs : 0;
-        bar(g, 42, 47, width - 84, progress);
+        bar(g, 42, 47, width - 84, 4, progress, accent());
         for (int i = 0; i < MEDIA_ICONS.size(); i++) {
-            int x = 60 + i * 22, y = 56;
-            g.fill(x, y, x + 20, y + 15, CONTROL);
-            icon(g, MEDIA_ICONS.get(i), x + 5, y + 2, 11, TEXT);
-            MUSIC_BUTTONS.put(MEDIA_COMMANDS.get(i), screenRect(rect, x, y, 20, 15));
+            int x = 62 + i * 24, y = 57;
+            pill(g, x, y, 20, 16, 4.5f, raisedColor(), IridiumUi.opacity(borderColor(), .7f));
+            icon(g, MEDIA_ICONS.get(i), x + 5, y + 3, 10, textColor());
+            MUSIC_BUTTONS.put(MEDIA_COMMANDS.get(i), screenRect(rect, x, y, 20, 16));
         }
         g.pose().popMatrix();
     }

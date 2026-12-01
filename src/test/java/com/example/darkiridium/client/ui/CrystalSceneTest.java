@@ -40,4 +40,16 @@ class CrystalSceneTest {
         }
     }
 
+    @Test
+    void idleDriftAndClickImpulseStayWithinMeshBudget() {
+        var bounds = CrystalScene.bounds(640, 360, 296);
+        for (float phase : new float[]{0f, 1.25f, 4.7f, 12.3f}) {
+            for (float impulse : new float[]{0f, 0.35f, 1f}) {
+                GuiMesh mesh = CrystalScene.buildMesh(bounds, 0.2f, -0.1f, phase, impulse,
+                        CrystalPalette.AMETHYST, new Matrix3x2f());
+                assertTrue(mesh.hasFiniteVertices());
+                assertTrue(mesh.primitiveCount() > 0 && mesh.primitiveCount() <= CrystalScene.MAX_PRIMITIVES);
+            }
+        }
+    }
 }

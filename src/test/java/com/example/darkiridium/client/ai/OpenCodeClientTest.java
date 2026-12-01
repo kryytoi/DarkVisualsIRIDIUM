@@ -1,6 +1,8 @@
 package com.example.darkiridium.client.ai;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -37,5 +39,22 @@ class OpenCodeClientTest {
     @Test
     void leavesUnknownResetTimeEmpty() {
         assertNull(OpenCodeClient.reset("{\"type\":\"error\",\"error\":{\"status\":429}}"));
+    }
+
+    @Test
+    void parsesAndAutoSelectsFirstAvailableNonLimitedModel() {
+        var parsed = OpenCodeClient.parseModels("""
+                anthropic/claude-sonnet-4-5
+                google/gemini-2.5-flash-lite
+                google/gemini-3.5-flash-lite
+                openai/gpt-4o-mini
+                """);
+        assertEquals(List.of("anthropic/claude-sonnet-4-5", "google/gemini-2.5-flash-lite",
+                "google/gemini-3.5-flash-lite", "openai/gpt-4o-mini"), parsed);
+        assertEquals("google/gemini-3.5-flash-lite", OpenCodeClient.pickModel(parsed, Set.of()));
+        assertEquals("openai/gpt-4o-mini", OpenCodeClient.pickModel(parsed, Set.of(), Set.of("google")));
+        assertEquals("anthropic/claude-sonnet-4-5", OpenCodeClient.pickModel(parsed, Set.of("google/gemini-3.5-flash-lite", "openai/gpt-4o-mini")));
+        assertNull(OpenCodeClient.pickModel(parsed, Set.copyOf(parsed)));
+        assertEquals("", OpenCodeClient.pickModel(List.of(), Set.of()));
     }
 }

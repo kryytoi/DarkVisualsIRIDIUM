@@ -482,8 +482,8 @@ public final class MenuSmokeTest implements ClientModInitializer {
         require(client.screen instanceof DarkIridiumMainMenu, "Main menu is active");
         var buttons = client.screen.children().stream().filter(IridiumButton.class::isInstance)
                 .map(IridiumButton.class::cast).toList();
-        require(buttons.stream().map(IridiumButton::icon).toList().equals(List.of("world", "servers", "account", "settings", "type", "quit")),
-                "Main menu actions include a font selector");
+        require(buttons.stream().map(IridiumButton::icon).toList().equals(List.of("world", "servers", "account", "glasses", "settings", "type", "quit")),
+                "Main menu actions include wardrobe and font selector");
         int right = 0;
         for (var button : buttons) {
             require(button.getX() + button.getWidth() <= client.screen.width / 2,

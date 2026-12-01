@@ -20,22 +20,25 @@ final class ClickGuiDrawing {
     /** Sprite corners and borders are measured in reference pixels, then scaled together. */
     static void rounded(GuiGraphics graphics, ClickGuiLayout.Rect rect, float scale, String shape, int fill, int outline) {
         boolean glass=style==GuiStyle.LIQUID_GLASS && GlassPipeline.available() && !shape.equals("tab");
+        float radius = switch(shape) { case "window"->10f; case "group"->7f; case "key"->3f; default->6f; } * scale;
         if(glass && (fill>>>24)>0) {
             var from=graphics.pose().transformPosition(new Vector2f(rect.x(),rect.y()));
             var to=graphics.pose().transformPosition(new Vector2f(rect.right(),rect.bottom()));
-            float radius=switch(shape) { case "window"->40; case "group"->28; case "key"->12; default->24; };
             float unit=scale/4*(to.x-from.x)/rect.width();
             int tint=IridiumUi.opacity(fill,shape.equals("window")?.52f:.60f);
-            GlassPipeline.request(from.x,from.y,to.x-from.x,to.y-from.y,radius*unit,
+            GlassPipeline.request(from.x,from.y,to.x-from.x,to.y-from.y,radius*4*unit/scale,
                     (fill>>>24)/255f*opacity,tint,shape.equals("window")?10:5,3,1.3f*unit,2);
         }
-        graphics.pose().pushMatrix(); graphics.pose().translate(rect.x(), rect.y()); graphics.pose().scale(scale / 4, scale / 4);
-        int width = Math.max(1, Math.round(rect.width() * 4 / scale)), height = Math.max(1, Math.round(rect.height() * 4 / scale));
-        if(!glass) graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Darkiridium.id("clickgui/" + shape), 0, 0, width, height,
-                color(style==GuiStyle.LIQUID_GLASS && shape.equals("tab")?IridiumUi.opacity(fill,.5f):fill));
-        if ((outline >>> 24) != 0) graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Darkiridium.id("clickgui/" + shape + "_outline"),
-                0, 0, width, height, color(outline));
-        graphics.pose().popMatrix();
+        int pad = 2;
+        var mesh = new GuiMesh(graphics, rect.ix() - pad, rect.iy() - pad, rect.iw() + pad * 2, rect.ih() + pad * 2);
+        if (!glass && (fill >>> 24) != 0) {
+            int fillColor = color(style == GuiStyle.LIQUID_GLASS && shape.equals("tab") ? IridiumUi.opacity(fill, .5f) : fill);
+            mesh.roundedRect(rect.x(), rect.y(), rect.width(), rect.height(), radius, fillColor);
+        }
+        if ((outline >>> 24) != 0) {
+            mesh.roundedOutline(rect.x(), rect.y(), rect.width(), rect.height(), radius, Math.max(0.95f, scale * 0.9f), color(outline));
+        }
+        mesh.submit(graphics);
     }
     static void icon(GuiGraphics graphics, String name, float x, float y, float size, int color) {
         color=color(color);
@@ -51,10 +54,9 @@ final class ClickGuiDrawing {
         graphics.pose().popMatrix();
     }
     static void separator(GuiGraphics graphics, ClickGuiLayout layout) {
-        graphics.pose().pushMatrix(); graphics.pose().translate(layout.x(), layout.headerLineY());
-        graphics.pose().scale(layout.panel().width() / 2400f, layout.scale() / 4);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, Darkiridium.id("textures/gui/clickgui/separator.png"),
-                0, 0, 0, 0, 2400, 2, 2400, 2, 2400, 2, color(0xFFFFFFFF));
-        graphics.pose().popMatrix();
+        int x = Math.round(layout.x()), y = Math.round(layout.headerLineY()), w = Math.max(1, Math.round(layout.panel().width()));
+        var mesh = new GuiMesh(graphics, x, y, w, 2);
+        mesh.rect(x, y, w, Math.max(1f, layout.p(2)), color(0x28EAE7ED));
+        mesh.submit(graphics);
     }
 }

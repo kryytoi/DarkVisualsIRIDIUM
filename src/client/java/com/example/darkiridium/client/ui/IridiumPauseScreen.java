@@ -30,7 +30,8 @@ public final class IridiumPauseScreen extends PauseScreen {
         panelWidth = Math.min(344, width - 16);
         int padding = 16, gap = 8;
         int columns = panelWidth >= 224 ? 2 : 1;
-        int rows = (actions.size() + columns - 1) / columns;
+        int extraRows = 1;
+        int rows = (actions.size() + extraRows + columns - 1) / columns;
         int header = height >= 244 ? 72 : 48;
         int actionHeight = Math.clamp((height - header - 32 - gap * rows) / Math.max(2, rows + 2), 14, 26);
         panelHeight = header + actionHeight * (1 + rows + (leave == null ? 0 : 1)) + gap * (rows + 1) + padding;
@@ -50,6 +51,11 @@ public final class IridiumPauseScreen extends PauseScreen {
             addAction(action, x + (i % columns) * (columnWidth + gap), y + (i / columns) * (actionHeight + gap),
                     columnWidth, actionHeight, icon, IridiumButton.Tone.SURFACE);
         }
+        int galleryIndex = actions.size();
+        addRenderableWidget(new IridiumButton(x + (galleryIndex % columns) * (columnWidth + gap),
+                y + (galleryIndex / columns) * (actionHeight + gap), columnWidth, actionHeight,
+                IridiumUi.tr("darkiridium.screenshots.title"), "layers", IridiumButton.Tone.SURFACE,
+                () -> minecraft.setScreen(new ScreenshotGalleryScreen(this))));
         if (leave != null) addAction(leave, x, y + rows * (actionHeight + gap), usable, actionHeight,
                 "quit", IridiumButton.Tone.DANGER);
     }

@@ -12,13 +12,20 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 import static com.example.darkiridium.client.render.SceneMesh.*;
 
@@ -27,7 +34,6 @@ public final class NewYear extends BaseFeature {
     private record Foot(BlockPos base,double x,double z,Vec3 right,Vec3 forward,long time) {}
     private record Snowbank(Drift drift,java.util.List<Face> mesh) {
         static Snowbank of(Drift drift) { return new Snowbank(drift,drift.mesh()); }
-        Snowbank grow() { return drift.height>=.35?this:of(drift.grow()); }
     }
     private record Drift(Vec3 center, double rx, double rz, double phase, double height) {
         static Drift at(BlockPos pos,boolean openGround) {
@@ -60,7 +66,7 @@ public final class NewYear extends BaseFeature {
             double dx = (surface(p.x+.006,p.z)-surface(p.x-.006,p.z))/.012;
             double dz = (surface(p.x,p.z+.006)-surface(p.x,p.z-.006))/.012;
             double shade=.22*Math.pow(ring,3)-Math.clamp(dx*.19+dz*.28,-.52,.13);
-            return new Vertex(p,Vec3.ZERO,alpha(mix(CREAM,GRAY,Math.clamp(shade,.015,.66)),1));
+            return new Vertex(p,Vec3.ZERO,alpha(mix(PAPER,GRAY,Math.clamp(.26+shade*.74,.26,.82)),1));
         }
         java.util.List<Face> mesh() {
             var b=new Builder();
@@ -83,7 +89,10 @@ public final class NewYear extends BaseFeature {
     private final LinkedHashMap<BlockPos, Snowbank> drifts = new LinkedHashMap<>();
     private final ArrayDeque<Foot> footprints = new ArrayDeque<>();
     private final Random random = new Random(1189);
-    private Object world;
+    private final ThreadPoolExecutor meshWorker = new ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(1), Thread.ofPlatform().daemon().name("Dark Iridium snow meshes").factory());
+    private Future<Map<BlockPos, Snowbank>> pendingMeshes;
+    private ClientLevel world;
     private Vec3 lastFoot;
     private boolean leftFoot;
 
@@ -102,27 +111,39 @@ public final class NewYear extends BaseFeature {
     }
 
     private void tick(Minecraft mc) {
-        if (!isEnabled() || !surfaces.bool() || mc.level == null || mc.player == null || world != mc.level) {
-            drifts.clear(); footprints.clear(); lastFoot=null; world=mc.level;
-            if (!isEnabled() || !surfaces.bool() || mc.level == null || mc.player == null) return;
+        ClientLevel current = isEnabled() && surfaces.bool() && mc.player != null ? mc.level : null;
+        if (world != current) {
+            clearSurfaceState();
+            world = current;
         }
+        if (current == null) return;
         Vec3 p = mc.player.position();
+        collectMeshes(mc, p);
         drifts.entrySet().removeIf(entry -> entry.getKey().distToCenterSqr(p)>240
                 || !supportsSnow(mc,entry.getKey())
                 || mc.player.tickCount%20==0 && (entry.getValue().drift.rx>.41||entry.getValue().drift.rz>.41)
                 && !openGround(mc,entry.getKey()));
-        if (mc.player.tickCount % 2 == 0) {
+        if (pendingMeshes == null && mc.player.tickCount % 2 == 0) {
+            Map<BlockPos, Drift> candidates = new LinkedHashMap<>();
+            int room = 130 - drifts.size();
             for (int attempt=0;attempt<8;attempt++) {
                 BlockPos offset=mc.player.blockPosition().offset(random.nextInt(19)-9,0,random.nextInt(19)-9);
                 if (!mc.level.hasChunkAt(offset)) continue;
                 for (int y=3;y>=-5;y--) {
                     BlockPos base=offset.offset(0,y,0);
                     if (!supportsSnow(mc,base)) continue;
-                    if (drifts.containsKey(base) || drifts.size()<130)
-                        drifts.compute(base,(pos,old)->old==null?Snowbank.of(Drift.at(pos,openGround(mc,pos))):old.grow());
+                    if (candidates.containsKey(base)) break;
+                    var old = drifts.get(base);
+                    if (old == null && room > 0) {
+                        candidates.put(base, Drift.at(base, openGround(mc, base)));
+                        room--;
+                    } else if (old != null && old.drift.height < .35) {
+                        candidates.put(base, old.drift.grow());
+                    }
                     break;
                 }
             }
+            if (!candidates.isEmpty()) pendingMeshes = meshWorker.submit(() -> bakeMeshes(candidates));
         }
         long now=System.nanoTime();
         if (mc.player.onGround() && (lastFoot==null || lastFoot.distanceToSqr(p)>.34)) {
@@ -148,6 +169,50 @@ public final class NewYear extends BaseFeature {
             footprints.removeFirst();
     }
 
+    private static Map<BlockPos, Snowbank> bakeMeshes(Map<BlockPos, Drift> candidates) throws InterruptedException {
+        Map<BlockPos, Snowbank> built = new LinkedHashMap<>();
+        for (var candidate : candidates.entrySet()) {
+            if (Thread.interrupted()) throw new InterruptedException();
+            built.put(candidate.getKey(), Snowbank.of(candidate.getValue()));
+        }
+        return built;
+    }
+
+    private void collectMeshes(Minecraft mc, Vec3 player) {
+        if (pendingMeshes == null || !pendingMeshes.isDone()) return;
+        try {
+            for (var entry : pendingMeshes.get().entrySet()) {
+                var base = entry.getKey();
+                if (base.distToCenterSqr(player) <= 240 && supportsSnow(mc, base))
+                    drifts.put(base, entry.getValue());
+            }
+        } catch (ExecutionException failure) {
+            Darkiridium.LOGGER.warn("Could not build snow meshes", failure.getCause());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } finally {
+            pendingMeshes = null;
+        }
+    }
+
+    private void clearSurfaceState() {
+        if (pendingMeshes != null) {
+            pendingMeshes.cancel(true);
+            pendingMeshes = null;
+            meshWorker.purge();
+        }
+        drifts.clear();
+        footprints.clear();
+        lastFoot = null;
+        leftFoot = false;
+    }
+
+    public static void close() {
+        INSTANCE.clearSurfaceState();
+        INSTANCE.world = null;
+        INSTANCE.meshWorker.shutdownNow();
+    }
+
     private static boolean supportsSnow(Minecraft mc,BlockPos pos) {
         return mc.level.hasChunkAt(pos) && mc.level.getBlockState(pos).isFaceSturdy(mc.level,pos,Direction.UP)
                 && mc.level.getBlockState(pos.above()).isAir();
@@ -166,7 +231,8 @@ public final class NewYear extends BaseFeature {
         double seconds=System.nanoTime()/1e9;
         var snow=new Builder();
         var ground=new Builder();
-        if(INSTANCE.surfaces.bool()) INSTANCE.drifts.values().forEach(bank->ground.append(bank.mesh));
+        if (INSTANCE.surfaces.bool() && INSTANCE.world == mc.level)
+            INSTANCE.drifts.values().forEach(bank -> ground.append(bank.mesh));
         ground.drawWorld(pose,true);
         for (int i=0;i<(int)INSTANCE.density.number();i++) {
             double x=wrap(hash(i*17+1)*20+Math.sin(seconds*.74+i)*.54,eye.x,20);
@@ -180,7 +246,8 @@ public final class NewYear extends BaseFeature {
             double size=.022+hash(i+87)*.045;
             snow.mote(position,right,right.cross(toward),size,alpha(i%5==0?PAPER:CREAM,opacity*.77));
         }
-        for (var foot:INSTANCE.footprints) INSTANCE.print(snow,foot);
+        if (INSTANCE.world == mc.level)
+            for (var foot : INSTANCE.footprints) INSTANCE.print(snow, foot);
         snow.drawWorld(pose,false);
     }
 
@@ -232,7 +299,7 @@ public final class NewYear extends BaseFeature {
     }
 
     private void ledge(GuiGraphics g,int x,int right,int y) {
-        if(!surfaces.bool() || drifts.isEmpty() || right<=x) return;
+        if(!surfaces.bool() || world != Minecraft.getInstance().level || drifts.isEmpty() || right<=x) return;
         double amount=Math.min(1,drifts.size()/34.0);
         var mesh=new GuiMesh(g,x,y-12,right-x,14);
         float previous=y;
@@ -240,7 +307,7 @@ public final class NewYear extends BaseFeature {
             double progress=(i+1-x)/(double)(right-x), envelope=Math.pow(Math.sin(Math.PI*progress),.5);
             double folds=.62+.22*Math.sin(progress*13+1.4)+.14*Math.cos(progress*25+.1);
             float next=y-(float)(envelope*folds*9*amount);
-            int light=alpha(CREAM,.94), shade=alpha(PAPER,.91);
+            int light=alpha(mix(PAPER,GRAY,.28),.92), shade=alpha(mix(PAPER,GRAY,.54),.90);
             mesh.triangle(i,previous,i+1,next,i,y+1,light,light,shade);
             mesh.triangle(i,y+1,i+1,next,i+1,y+1,shade,light,shade);
             previous=next;

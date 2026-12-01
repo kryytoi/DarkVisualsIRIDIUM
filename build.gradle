@@ -85,10 +85,12 @@ if (project.findProperty('smokeTest') == 'true') {
 				runDir 'run-smoke'
 				programArgs '--username', 'Launcher_Test', '--width', '1280', '--height', '720'
 					def cosmeticsSmoke = project.findProperty('cosmeticsSmoke') == 'true'
-					if (project.findProperty('hudSmoke') == 'true' || cosmeticsSmoke) {
+					def performanceSmoke = project.findProperty('performanceSmoke') == 'true'
+					if (project.findProperty('hudSmoke') == 'true' || cosmeticsSmoke || performanceSmoke) {
 						vmArgs '-Xmx768m', '-Ddarkiridium.hudSmoke=true'
 					}
 					if (cosmeticsSmoke) vmArgs '-Ddarkiridium.cosmeticsSmoke=true'
+					if (performanceSmoke) vmArgs '-Ddarkiridium.performanceSmoke=true'
 			}
 		}
 	}

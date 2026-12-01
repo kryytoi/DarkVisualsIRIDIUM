@@ -2,6 +2,7 @@ package dev.darkvisuals.modules.impl.render;
 
 import dev.darkvisuals.darkvisuals;
 import dev.darkvisuals.client.events.impl.EventRender3D;
+import dev.darkvisuals.client.events.impl.EventTick;
 import dev.darkvisuals.modules.api.Category;
 import dev.darkvisuals.modules.api.Module;
 import dev.darkvisuals.modules.settings.impl.NumberSetting;
@@ -11,6 +12,7 @@ import dev.darkvisuals.client.util.renderer.Render3D;
 import dev.darkvisuals.client.managers.ThemeManager;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.resources.Identifier;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 import java.awt.*;
 import java.util.ArrayList;
@@ -40,6 +42,7 @@ public class WorldParticles extends Module implements ThemeManager.ThemeChangeLi
     private Color currentColor;
     private final List<Particle> particles = new ArrayList<>();
     private long lastSpawnTime = 0;
+    private ClientLevel world;
 
     public WorldParticles() {
         super("Snow", Category.Render, "Красивые частицы снега");
@@ -55,38 +58,54 @@ public class WorldParticles extends Module implements ThemeManager.ThemeChangeLi
     }
 
     @EventHandler
+    public void onTick(EventTick event) { updateWorld(); }
+
+    private void updateWorld() {
+        if (world == mc.level) return;
+        world = mc.level;
+        particles.clear();
+        lastSpawnTime = 0;
+    }
+
+    @EventHandler
     public void onRender3D(EventRender3D.Game e) {
+        updateWorld();
         if (fullNullCheck()) return;
 
         long now = System.currentTimeMillis();
+        boolean rising = isVzletMode();
 
         if (now - lastSpawnTime >= spawnInterval.getValue()) {
-            spawnParticle();
+            spawnParticle(rising);
             lastSpawnTime = now;
         }
 
         particles.removeIf(p -> {
             if (now - p.spawnTime > p.lifeTime) return true;
-            p.updateMotion(isVzletMode());
+            p.updateMotion(rising);
             return p.pos.y < -2;
         });
 
+        if (particles.isEmpty()) return;
+        float light = Math.max(0.5f, 1.0f - mc.level.getLightLevelDependentMagicValue(mc.player.blockPosition()));
+        float size = particleSize.getValue();
+        boolean glossyParticles = glossy.getValue();
         Render3D.beginBillboardBatch(GLOW);
         for (Particle p : particles) {
             if (!isInFrustum(p.pos)) continue;
-            renderParticle(p, e, now);
+            renderParticle(p, e, now, rising, glossyParticles, light, size);
         }
         Render3D.endBillboardBatch();
     }
 
-    private void spawnParticle() {
+    private void spawnParticle(boolean rising) {
         ensureSpace();
 
         double radius = spawnRadius;
         Vec3 pos;
         Vec3 vel;
 
-        if (isVzletMode()) {
+        if (rising) {
             pos = mc.player.position().add(
                     ThreadLocalRandom.current().nextDouble(-radius, radius),
                     0.2,
@@ -131,8 +150,8 @@ public class WorldParticles extends Module implements ThemeManager.ThemeChangeLi
                 new net.minecraft.world.phys.AABB(pos.add(-0.2, -0.2, -0.2), pos.add(0.2, 0.2, 0.2)));
     }
 
-    private void renderParticle(Particle p, EventRender3D.Game e, long now) {
-        float baseSize = particleSize.getValue();
+    private void renderParticle(Particle p, EventRender3D.Game e, long now, boolean rising,
+                                boolean glossy, float lightFactor, float baseSize) {
         float life = p.getLifeProgress(now);
 
         float sizeFactor;
@@ -141,35 +160,24 @@ public class WorldParticles extends Module implements ThemeManager.ThemeChangeLi
         else sizeFactor = 1f;
 
         float heightFactor = 1f;
-        if (!isVzletMode() && p.pos.y < 1.5) heightFactor = (float) (p.pos.y / 1.5);
-
-        float lightFactor = mc.level != null && mc.player != null
-                ? Math.max(0.5f, 1.0f - mc.level.getLightLevelDependentMagicValue(mc.player.blockPosition()))
-                : 1f;
+        if (!rising && p.pos.y < 1.5) heightFactor = (float) (p.pos.y / 1.5);
 
         float size = baseSize * sizeFactor * heightFactor;
         int alpha = Math.max(0, Math.min(255, (int) (255 * sizeFactor * heightFactor * lightFactor)));
 
-        Color glowColor = new Color(
-                p.color.getRed(),
-                p.color.getGreen(),
-                p.color.getBlue(),
-                alpha
-        );
-
-        int rgbaMain = new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(), alpha).getRGB();
-        if (glossy.getValue()) {
+        int rgb = p.color.getRGB() & 0xFFFFFF;
+        int rgbaMain = alpha << 24 | rgb;
+        if (glossy) {
 
             Render3D.batchBillboard(e.getMatrices(), p.pos, size * 2.5f, rgbaMain);
             Render3D.batchBillboard(e.getMatrices(), p.pos, size * 1.5f, rgbaMain);
         } else {
 
-            int softAlpha = Math.max(0, Math.min(255, (int) (alpha * 0.65f)));
-            int rgbaSoft = new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(), softAlpha).getRGB();
+            int rgbaSoft = (int) (alpha * .65f) << 24 | rgb;
             Render3D.batchBillboard(e.getMatrices(), p.pos, size * 2.2f, rgbaSoft);
-            Render3D.batchBillboard(e.getMatrices(), p.pos, size * 1.2f, glowColor.getRGB());
+            Render3D.batchBillboard(e.getMatrices(), p.pos, size * 1.2f, rgbaMain);
             int whiteAlpha = Math.min(255, alpha + 50);
-            int rgbaWhite = new Color(255, 255, 255, whiteAlpha).getRGB();
+            int rgbaWhite = whiteAlpha << 24 | 0xFFFFFF;
             Render3D.batchBillboard(e.getMatrices(), p.pos, size * 0.5f, rgbaWhite);
         }
     }
@@ -191,6 +199,8 @@ public class WorldParticles extends Module implements ThemeManager.ThemeChangeLi
     @Override
     public void onDisable() {
         particles.clear();
+        world = null;
+        lastSpawnTime = 0;
         themeManager.removeThemeChangeListener(this);
         super.onDisable();
     }

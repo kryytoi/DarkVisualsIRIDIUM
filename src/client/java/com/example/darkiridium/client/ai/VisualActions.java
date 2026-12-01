@@ -2,18 +2,66 @@ package com.example.darkiridium.client.ai;
 
 import com.example.darkiridium.client.clickgui.ClickGuiManager;
 import com.example.darkiridium.client.clickgui.GuiStyle;
+import com.example.darkiridium.client.clickgui.GuiTheme;
 import com.example.darkiridium.client.feature.ClientFeature;
 import com.example.darkiridium.client.feature.FeatureSetting;
+import com.example.darkiridium.client.hud.HudFeature;
+import com.example.darkiridium.client.hud.HudRenderer;
 import com.example.darkiridium.client.visual.CustomVisuals;
 import com.google.gson.*;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /** Typed operations available to the model. Identifiers and values are checked again on the client thread. */
 public final class VisualActions {
+    public record Snapshot(String themeId, GuiStyle style, Map<String, Boolean> enabled,
+                           Map<String, Map<String, JsonElement>> settings) {
+        public static Snapshot capture() {
+            var manager = ClickGuiManager.get();
+            var enabled = new LinkedHashMap<String, Boolean>();
+            var settings = new LinkedHashMap<String, Map<String, JsonElement>>();
+            for (var feature : manager.features().features()) {
+                if (feature.category() != ClientFeature.Category.VISUALS) continue;
+                enabled.put(feature.id(), feature.isEnabled());
+                var values = new LinkedHashMap<String, JsonElement>();
+                for (var s : feature.settings()) {
+                    if (writable(s)) values.put(s.id(), s.json());
+                }
+                settings.put(feature.id(), values);
+            }
+            return new Snapshot(manager.theme().id(), manager.style(), enabled, settings);
+        }
+
+        public void restore() throws IOException {
+            var manager = ClickGuiManager.get();
+            manager.themes().stream().filter(t -> t.id().equals(themeId)).findFirst()
+                    .ifPresent(t -> { try { manager.selectTheme(t); } catch (IOException ignored) {} });
+            manager.selectStyle(style);
+            for (var feature : manager.features().features()) {
+                if (feature.category() != ClientFeature.Category.VISUALS) continue;
+                Boolean wasEnabled = enabled.get(feature.id());
+                if (wasEnabled != null && feature.isEnabled() != wasEnabled) {
+                    manager.toggle(feature);
+                }
+                Map<String, JsonElement> savedSettings = settings.get(feature.id());
+                if (savedSettings != null) {
+                    for (var s : feature.settings()) {
+                        JsonElement val = savedSettings.get(s.id());
+                        if (val != null && writable(s)) manager.setSetting(feature, s, val);
+                    }
+                }
+            }
+        }
+    }
+
     private VisualActions() {}
 
     public static String prompt(List<String> history) {
@@ -25,10 +73,26 @@ public final class VisualActions {
                 {"op":"enable","id":"feature-id","enabled":true}
                 {"op":"setting","id":"feature-id","key":"setting-id","value":123}
                 {"op":"theme","id":"theme-id"}
+                {"op":"create_theme","name":"Theme Name","accent":"#B397F5","background":"#121019"}
                 {"op":"style","id":"DEFAULT"} or "LIQUID_GLASS"
+                {"op":"hud_preset","mode":"pvp|minimal|full"}
                 {"op":"create","id":"unique-ascii-id","name":"display name","shape":"RING|ORBITS|SPARKS|TRAIL","color":"#A68ADF","radius":2,"amount":24}
-                Use exact IDs and setting choices. For color settings pass signed ARGB integer. For a custom visual use a six-digit hex color.
+                Use exact IDs and setting choices. For color settings pass signed ARGB integer. For create/create_theme use six-digit hex colors.
                 """);
+        var mc = Minecraft.getInstance();
+        if (mc != null && mc.level != null) {
+            long time = mc.level.getDayTime() % 24000L;
+            String period = time < 12000L ? "day" : "night";
+            prompt.append("World context: dimension=").append(mc.level.dimension().identifier())
+                    .append(", time=").append(period).append('\n');
+        }
+        var activeHud = new ArrayList<String>();
+        for (var e : HudFeature.Element.values()) {
+            if (HudRenderer.FEATURE.visible(e)) activeHud.add(e.id);
+        }
+        prompt.append("Active HUD elements: ").append(activeHud)
+                .append(", scale=").append(HudRenderer.FEATURE.scale.number())
+                .append(", opacity=").append(HudRenderer.FEATURE.opacity.number()).append('\n');
         prompt.append("Themes: ").append(manager.themes().stream().map(t -> t.id() + "=" + t.name()).toList()).append('\n');
         for (var f : manager.features().features()) {
             if (f.category() != ClientFeature.Category.VISUALS) continue;
@@ -76,22 +140,54 @@ public final class VisualActions {
 
     private static String perform(JsonObject action) throws Exception {
         var manager = ClickGuiManager.get();
-        String id = action.get("id").getAsString();
-        return switch (action.get("op").getAsString()) {
+        String op = action.get("op").getAsString();
+        return switch (op) {
             case "theme" -> {
+                String id = action.get("id").getAsString();
                 manager.selectTheme(manager.themes().stream().filter(t -> t.id().equals(id)).findFirst()
                         .orElseThrow(() -> new IllegalArgumentException("Unknown theme: " + id)));
                 yield id;
             }
-            case "style" -> { manager.selectStyle(GuiStyle.valueOf(id)); yield id; }
+            case "create_theme" -> {
+                String name = action.get("name").getAsString();
+                String accent = action.get("accent").getAsString();
+                String bg = action.get("background").getAsString();
+                GuiTheme created = GuiTheme.custom(name, accent, bg);
+                manager.addTheme(created);
+                yield "theme · " + created.name();
+            }
+            case "style" -> {
+                String id = action.get("id").getAsString();
+                manager.selectStyle(GuiStyle.valueOf(id));
+                yield id;
+            }
+            case "hud_preset" -> {
+                String mode = action.get("mode").getAsString().toLowerCase(Locale.ROOT);
+                Set<HudFeature.Element> enabled = switch (mode) {
+                    case "pvp" -> Set.of(HudFeature.Element.WATERMARK, HudFeature.Element.POTIONS,
+                            HudFeature.Element.KEYBINDS, HudFeature.Element.COOLDOWNS,
+                            HudFeature.Element.TARGET, HudFeature.Element.ARMOR);
+                    case "minimal" -> Set.of(HudFeature.Element.WATERMARK, HudFeature.Element.ARMOR);
+                    case "full" -> Set.of(HudFeature.Element.values());
+                    default -> throw new IllegalArgumentException("Unknown HUD preset: " + mode);
+                };
+                if (!HudRenderer.FEATURE.isEnabled()) manager.toggle(HudRenderer.FEATURE);
+                for (var element : HudFeature.Element.values()) {
+                    var setting = HudRenderer.FEATURE.settings().stream()
+                            .filter(s -> s.id().equals(element.id)).findFirst().orElse(null);
+                    if (setting != null) manager.setSetting(HudRenderer.FEATURE, setting, new JsonPrimitive(enabled.contains(element)));
+                }
+                yield "hud · " + mode;
+            }
             case "create" -> {
                 if (manager.loadFailed()) throw new IllegalStateException("Visual preferences unavailable");
                 yield CustomVisuals.create(action);
             }
             case "enable", "setting" -> {
+                String id = action.get("id").getAsString();
                 var feature = manager.features().features().stream().filter(f -> f.category() == ClientFeature.Category.VISUALS && f.id().equals(id))
                         .findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown Visuals feature: " + id));
-                if (action.get("op").getAsString().equals("enable")) {
+                if (op.equals("enable")) {
                     var enabled = action.get("enabled").getAsJsonPrimitive();
                     if (!enabled.isBoolean()) throw new IllegalArgumentException("Expected boolean");
                     if (feature.isEnabled() != enabled.getAsBoolean()) manager.toggle(feature);

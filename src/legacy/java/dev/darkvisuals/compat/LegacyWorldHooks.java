@@ -23,6 +23,7 @@ public final class LegacyWorldHooks {
         });
     }
     public static void begin(Camera camera,DeltaTracker ticks,Matrix4f view,Matrix4f projection) {
+        dev.darkvisuals.modules.impl.utility.Optimization.recordWorldFrame();
         dev.darkvisuals.modules.impl.utility.Optimization.renderedItemsThisFrame.set(0);
         WorldUtils.lastWorld.set(view); WorldUtils.lastProj.set(projection); WorldUtils.lastModelView.identity();
         Render3D.prepare(); Render3D.clearCustomHitBoxQueues(); Render3D.clearBlockOverlayQueues();
@@ -36,6 +37,7 @@ public final class LegacyWorldHooks {
         try {
             darkvisuals.post(new EventRender3D.Game(ticks,new PoseStack()));
             com.example.darkiridium.client.visual.NewYear.drawWorld(new PoseStack());
+            com.example.darkiridium.client.visual.SkeletonEsp.drawWorld(ticks);
             com.example.darkiridium.client.visual.CustomVisuals.draw(new PoseStack());
             LegacyEntities.flush();
             Render3D.draw(Render3D.QUADS,Render3D.DEBUG_LINES,false);

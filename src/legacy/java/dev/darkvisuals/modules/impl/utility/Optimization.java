@@ -1,5 +1,6 @@
 package dev.darkvisuals.modules.impl.utility;
 
+import com.example.darkiridium.client.performance.WorldFrameBudget;
 import dev.darkvisuals.client.events.impl.EventTick;
 import dev.darkvisuals.modules.api.Category;
 import dev.darkvisuals.modules.api.Module;
@@ -48,7 +49,6 @@ public class Optimization extends Module {
 
     private net.minecraft.client.OptionInstance<Double> screenEffectOption;
 
-    private long lastCleanup = 0L;
 
     public @NotNull BooleanSetting dynamicFps = new BooleanSetting("Динамический ФПС", false);
     public @NotNull NumberSetting backgroundFps = new NumberSetting("ФПС в фоне", 15f, 1f, 60f, 1f, dynamicFps::getValue);
@@ -108,10 +108,11 @@ public class Optimization extends Module {
     public @NotNull NumberSetting maxBlockEntityDistance = new NumberSetting("Дистанция блоков-сущностей", 24f, 8f, 64f, 2f, blockEntityCulling::getValue);
 
     public @NotNull BooleanSetting noFog = new BooleanSetting("Отключить туман (No Fog)", true);
-    public @NotNull BooleanSetting ramCleaner = new BooleanSetting("Авто-очистка ОЗУ (GC)", true);
-
+    private final WorldFrameBudget frameBudget = new WorldFrameBudget();
     private double baseEntityDistance = 1.0;
-    private boolean adaptiveActive = false;
+    private int baseRenderDistance = 12;
+    private boolean adjustedView;
+    private boolean adjustedEntities;
 
     private boolean lastFocused = true;
     private Field particlesMapField;
@@ -130,7 +131,6 @@ public class Optimization extends Module {
         getSettings().add(blockEntityCulling);
         getSettings().add(maxBlockEntityDistance);
         getSettings().add(noFog);
-        getSettings().add(ramCleaner);
         getSettings().add(dynamicFps);
         getSettings().add(backgroundFps);
         getSettings().add(hideEntities);
@@ -170,7 +170,6 @@ public class Optimization extends Module {
 
             oldParticles       = mc.options.particles().get();
             oldEntityDistance  = mc.options.entityDistanceScaling().get();
-            baseEntityDistance = mc.options.entityDistanceScaling().get();
             oldBiomeBlendRadius= mc.options.biomeBlendRadius().get();
             oldEntityShadows   = mc.options.entityShadows().get();
             oldGraphics        = mc.options.graphicsPreset().get();
@@ -224,10 +223,7 @@ public class Optimization extends Module {
             }
 
             lastFocused = mc.isWindowActive();
-
-            clearRenderCaches();
-
-            forceMemoryCleanup(true);
+            capturePerformanceBaseline();
         } catch (Exception e) {
             System.out.println("[Optimization] Ошибка при включении: " + e.getMessage());
         }
@@ -237,6 +233,9 @@ public class Optimization extends Module {
     public void onDisable() {
 
         super.onDisable();
+        frameBudget.setWorld(null);
+        adjustedView = false;
+        adjustedEntities = false;
 
         if (mc.options == null) return;
 
@@ -266,15 +265,7 @@ public class Optimization extends Module {
     public void onTick(EventTick event) {
         handleDynamicFps();
         handleParticleLimit();
-        handleFpsProtector();
-        handleAdaptiveRenderDistance();
-
-        long now = System.currentTimeMillis();
-        long interval = ramCleaner.getValue() ? 8_000L : 15_000L;
-        if (now - lastCleanup >= interval) {
-            lastCleanup = now;
-            forceMemoryCleanup(false);
-        }
+        updateWorldPerformance();
     }
 
     private static final double MIN_ENTITY_DISTANCE = 0.5;
@@ -289,51 +280,44 @@ public class Optimization extends Module {
         } catch (Throwable ignored) {}
     }
 
-    private void handleFpsProtector() {
-        if (mc.options == null) return;
-        if (!fpsProtector.getValue()) {
-
-            if (mc.options.entityDistanceScaling().get() != baseEntityDistance && !adaptiveRenderDistance.getValue()) {
-                setEntityDistance(baseEntityDistance);
-            }
-            return;
-        }
-
-        try {
-            int fps = dev.darkvisuals.client.util.math.Counter.getCurrentFPS();
-            float target = fpsProtectThreshold.getValue();
-
-            if (fps < target) {
-
-                setEntityDistance(0.5);
-            } else {
-                setEntityDistance(baseEntityDistance);
-            }
-        } catch (Throwable ignored) {}
+    private void capturePerformanceBaseline() {
+        baseRenderDistance = mc.options.renderDistance().get();
+        baseEntityDistance = mc.options.entityDistanceScaling().get();
+        adjustedView = false;
+        adjustedEntities = false;
+        frameBudget.setWorld(null);
     }
 
-    private void handleAdaptiveRenderDistance() {
+    private void updateWorldPerformance() {
         if (mc.options == null) return;
-        if (!adaptiveRenderDistance.getValue()) return;
+        boolean adaptive = mc.level != null && adaptiveRenderDistance.getValue();
+        boolean protect = mc.level != null && fpsProtector.getValue();
+        frameBudget.setWorld(adaptive || protect ? mc.level : null);
+        if (!mc.isWindowActive() || mc.screen != null) frameBudget.pause();
+        int pressure = frameBudget.pressure();
 
-        try {
-            int fps = dev.darkvisuals.client.util.math.Counter.getCurrentFPS();
-            float target = fpsProtectThreshold.getValue();
-            int max = Math.round(maxRenderDistance.getValue());
+        if (adaptive || adjustedView) {
+            int base = Math.min(baseRenderDistance, Math.round(maxRenderDistance.getValue()));
+            int distance = !adaptive ? baseRenderDistance
+                    : Math.max(2, Math.round(base * (pressure == 2 ? .50f : pressure == 1 ? .75f : 1f)));
+            if (mc.options.renderDistance().get() != distance) mc.options.renderDistance().set(distance);
+            adjustedView = adaptive;
+        }
+        if (adaptive || protect || adjustedEntities) {
+            double scale = adaptive || protect ? pressure == 2 ? .50 : pressure == 1 ? .75 : 1 : 1;
+            setEntityDistance(baseEntityDistance * scale);
+            adjustedEntities = adaptive || protect;
+        }
+    }
 
-            if (fps < target * 0.7) {
-
-                mc.options.renderDistance().set(Math.max(2, max / 2));
-                setEntityDistance(0.5);
-            } else if (fps < target) {
-
-                mc.options.renderDistance().set(Math.max(2, (int)(max * 0.7)));
-                setEntityDistance(0.6);
-            } else {
-                mc.options.renderDistance().set(max);
-                setEntityDistance(baseEntityDistance);
-            }
-        } catch (Throwable ignored) {}
+    public static void recordWorldFrame() {
+        Optimization module = instance;
+        if (module == null || !module.isToggled() ||
+                !module.adaptiveRenderDistance.getValue() && !module.fpsProtector.getValue()) return;
+        Minecraft client = Minecraft.getInstance();
+        if (!client.isWindowActive() || client.screen != null) return;
+        int target = Math.min(Math.round(module.fpsProtectThreshold.getValue()), client.options.framerateLimit().get());
+        module.frameBudget.frame(client.level, System.nanoTime(), target);
     }
 
     public static Optimization getInstanceSafe() {
@@ -393,7 +377,6 @@ public class Optimization extends Module {
         hudFastBackground.setValue(true);
         hudStaticAnimations.setValue(true);
         hudSlowCounters.setValue(true);
-        ramCleaner.setValue(true);
 
         if (mc.options != null) {
             mc.options.framerateLimit().set(120);
@@ -409,6 +392,7 @@ public class Optimization extends Module {
             mc.options.entityDistanceScaling().set(0.5);
             mc.options.biomeBlendRadius().set(0);
             mc.options.entityShadows().set(false);
+            capturePerformanceBaseline();
         }
     }
 
@@ -567,24 +551,4 @@ public class Optimization extends Module {
         return renderedItemsThisFrame.getAndIncrement() < limit;
     }
 
-    private void clearRenderCaches() {
-        try {
-            if (mc.particleEngine != null && mc.level != null) {
-
-                mc.particleEngine.setLevel(mc.level);
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    private void forceMemoryCleanup(boolean force) {
-        try {
-            Runtime rt = Runtime.getRuntime();
-            long free = rt.freeMemory();
-            long total = rt.totalMemory();
-            double freeRatio = (double) free / (double) total;
-            if (force || freeRatio < 0.20) {
-                System.gc();
-            }
-        } catch (Throwable ignored) {}
-    }
 }
