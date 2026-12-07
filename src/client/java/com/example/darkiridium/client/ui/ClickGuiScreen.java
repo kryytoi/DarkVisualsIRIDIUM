@@ -27,8 +27,9 @@ import java.util.function.BooleanSupplier;
 
 public final class ClickGuiScreen extends AnimatedClickGuiScreen {
     public enum Tab {
-        VISUALS("Visuals", "eye"), UTILITY("Utility", "sliders"), CONFIGS("Configs", "layers"),
-        MARKERS("Markers", "pin"), THEMES("Themes", "droplet"), COSMETICS("Cosmetics","glasses");
+        VISUALS("Visuals", "eye"), UTILITY("Utility", "sliders"), FRIENDS("Friends", "account"),
+        CONFIGS("Configs", "layers"), MARKERS("Markers", "pin"), THEMES("Themes", "droplet"),
+        COSMETICS("Cosmetics","glasses");
         final String label, icon;
         Tab(String label, String icon) { this.label = label; this.icon = icon; }
     }
@@ -91,6 +92,11 @@ public final class ClickGuiScreen extends AnimatedClickGuiScreen {
                         ClickGuiButton.Presentation.ICON, () -> minecraft.setScreen(new CosmeticsScreen(module, this))));
                 collection.setTooltip(Tooltip.create(collection.getMessage()));
             }
+        } else if (tab == Tab.FRIENDS) {
+            var add = addRenderableWidget(referenceButton(layout.create(), IridiumUi.tr("darkiridium.friends.add"),
+                    "add", () -> false, false, ClickGuiButton.Presentation.ICON,
+                    () -> minecraft.setScreen(new FriendAddScreen(this))));
+            add.setTooltip(Tooltip.create(add.getMessage()));
         }
         if (tab == Tab.COSMETICS) {
             var rect = new ClickGuiLayout.Rect(layout.rx(1875),layout.ry(30),layout.p(165),layout.p(88));
@@ -137,9 +143,18 @@ public final class ClickGuiScreen extends AnimatedClickGuiScreen {
         bindButtons.clear();
         list.clear();
         try {
-            List<?> items = switch (tab) {
+            List<?> items;
+            if (tab == Tab.FRIENDS) {
+                List<Object> friends = new java.util.ArrayList<>();
+                manager.features().features().stream().filter(feature -> feature.id().equals("friends"))
+                        .filter(this::matches).forEach(friends::add);
+                dev.darkvisuals.client.managers.FriendsManager.getFriends().stream()
+                        .filter(this::matchesQuery).forEach(friends::add);
+                items = friends;
+            } else items = switch (tab) {
                 case VISUALS, UTILITY -> manager.features().features().stream()
                         .filter(feature -> feature.category() == (tab == Tab.VISUALS ? ClientFeature.Category.VISUALS : ClientFeature.Category.UTILITY))
+                        .filter(feature -> tab != Tab.VISUALS || !feature.id().equals("friends"))
                         .filter(this::matches).toList();
                 case CONFIGS -> manager.configs().stream().filter(this::matchesQuery).toList();
                 case MARKERS -> manager.markers().stream().filter(marker -> marker.belongsTo(
@@ -147,6 +162,7 @@ public final class ClickGuiScreen extends AnimatedClickGuiScreen {
                         .filter(marker -> matchesQuery(marker.name())).toList();
                 case THEMES -> manager.themes().stream().filter(theme -> matchesQuery(theme.name())).toList();
                 case COSMETICS -> matchesQuery(IridiumUi.tr("darkiridium.cosmetics.glasses").getString()) ? List.of("glasses") : List.of();
+                case FRIENDS -> List.of();
             };
             total = items.size();
             float contentHeight = tab == Tab.COSMETICS || total == 0 ? 0 : (total - 1) * layout.rowPitch() + layout.rowHeight();
@@ -157,28 +173,18 @@ public final class ClickGuiScreen extends AnimatedClickGuiScreen {
                 float w = layout.contentWidth() - (scrollbar ? layout.p(20) + 2 : 0);
                 float rowHeight = layout.rowHeight(), deleteWidth = rowHeight, gap = layout.p(12);
                 switch (tab) {
-                    case VISUALS, UTILITY -> {
-                        var feature = (ClientFeature) items.get(index);
-                        float bindWidth=layout.p(176),gearWidth=rowHeight;
-                        ClickGuiButton featureButton = button(x, y, w-bindWidth-gearWidth-gap*2, rowHeight, featureLabel(feature),
-                                feature.isEnabled()?"check":"eye",
-                                feature::isEnabled, false, () -> perform(() -> manager.toggle(feature), "darkiridium.clickgui.saved"));
-                        featureButton.active = !manager.loadFailed();
-                        featureButton.setTooltip(Tooltip.create(IridiumUi.tr(feature.descriptionKey())));
-                        entry(featureButton);
-                        var gear=button(x+w-bindWidth-gearWidth-gap,y,gearWidth,rowHeight,
-                                IridiumUi.tr("darkiridium.feature.settings",IridiumUi.tr(feature.nameKey())),"settings",()->false,false,
-                                ()->minecraft.setScreen(new FeatureSettingsScreen(this,feature)));
-                        gear.setTooltip(Tooltip.create(gear.getMessage())); entry(gear);
-                        var bindRect=new ClickGuiLayout.Rect(x+w-bindWidth,y,bindWidth,rowHeight);
-                        var bind=button(bindRect.x(),bindRect.y(),bindRect.width(),bindRect.height(),
-                                bindingFeature==feature?IridiumUi.text("…"):IridiumUi.text(manager.bind(feature)<0?"BIND":
-                                        "BIND · "+com.example.darkiridium.client.feature.FeatureBinds.keyName(manager.bind(feature)).getString()),
-                                null,()->bindingFeature==feature,false,()-> {
-                                    bindingFeature=feature; clearFocus(); status="darkiridium.bind.capture"; rebuildEntries();
-                                });
-                        bind.setTooltip(Tooltip.create(IridiumUi.tr("darkiridium.bind.tooltip")));
-                        bindButtons.put(feature, bind); entry(bind);
+                    case VISUALS, UTILITY, FRIENDS -> {
+                        Object item = items.get(index);
+                        if (item instanceof ClientFeature feature) {
+                            featureRow(x, y, w, rowHeight, gap, feature);
+                        } else {
+                            String name = (String) item;
+                            entry(button(x, y, w - deleteWidth - gap, rowHeight, IridiumUi.text(name),
+                                    "account", () -> false, false, () -> {}));
+                            entry(button(x + w - deleteWidth, y, deleteWidth, rowHeight,
+                                    IridiumUi.tr("darkiridium.clickgui.delete.item", name), "delete", () -> false, true,
+                                    () -> confirm(name, () -> dev.darkvisuals.client.managers.FriendsManager.removeFriend(name))));
+                        }
                     }
                     case CONFIGS -> {
                         String name = (String) items.get(index);
@@ -226,6 +232,31 @@ public final class ClickGuiScreen extends AnimatedClickGuiScreen {
         }
         if (restoreFocus && !entries.isEmpty()) setFocused(entries.getFirst());
     }
+    private void featureRow(float x, float y, float w, float rowHeight, float gap, ClientFeature feature) {
+        float bindWidth = layout.p(176), gearWidth = rowHeight;
+        ClickGuiButton featureButton = button(x, y, w - bindWidth - gearWidth - gap * 2, rowHeight, featureLabel(feature),
+                feature.isEnabled() ? "check" : "eye",
+                feature::isEnabled, false, () -> perform(() -> manager.toggle(feature), "darkiridium.clickgui.saved"));
+        featureButton.active = !manager.loadFailed();
+        featureButton.setTooltip(Tooltip.create(IridiumUi.tr(feature.descriptionKey())));
+        entry(featureButton);
+        var gear = button(x + w - bindWidth - gearWidth - gap, y, gearWidth, rowHeight,
+                IridiumUi.tr("darkiridium.feature.settings", IridiumUi.tr(feature.nameKey())), "settings", () -> false, false,
+                () -> minecraft.setScreen(new FeatureSettingsScreen(this, feature)));
+        gear.setTooltip(Tooltip.create(gear.getMessage()));
+        entry(gear);
+        var bindRect = new ClickGuiLayout.Rect(x + w - bindWidth, y, bindWidth, rowHeight);
+        var bind = button(bindRect.x(), bindRect.y(), bindRect.width(), bindRect.height(),
+                bindingFeature == feature ? IridiumUi.text("…") : IridiumUi.text(manager.bind(feature) < 0 ? "BIND" :
+                        "BIND · " + com.example.darkiridium.client.feature.FeatureBinds.keyName(manager.bind(feature)).getString()),
+                null, () -> bindingFeature == feature, false, () -> {
+                    bindingFeature = feature; clearFocus(); status = "darkiridium.bind.capture"; rebuildEntries();
+                });
+        bind.setTooltip(Tooltip.create(IridiumUi.tr("darkiridium.bind.tooltip")));
+        bindButtons.put(feature, bind);
+        entry(bind);
+    }
+
     private void switchTab(Tab candidate) {
         if(pending!=null || candidate==tab) return;
         pending=candidate; transitionFrom=tab; transitionStart=System.nanoTime(); transitioned=false;
@@ -329,6 +360,7 @@ public final class ClickGuiScreen extends AnimatedClickGuiScreen {
         renderKeyHints(graphics, theme);
         var panel = layout.panel();
         com.example.darkiridium.client.visual.NewYear.drawClickGui(graphics, panel.ix(), panel.iy(), panel.iw(), panel.ih());
+        com.example.darkiridium.client.visual.MerryChristmas.drawClickGui(graphics, panel.ix(), panel.iy(), panel.iw(), panel.ih());
     }
     private void renderKeyHints(GuiGraphics graphics, GuiTheme theme) {
         float y = layout.footerY()+layout.p(28), fontSize = layout.p(25), gap = layout.p(16);

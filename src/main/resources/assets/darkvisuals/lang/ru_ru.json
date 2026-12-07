@@ -384,5 +384,11 @@
   "module.shieldbreakfx.description": "Эффект при пробитии или отключении щита",
   "module.crystalbreakfx.description": "Взрыв кристаллов с осколками и ударной волной",
   "module.customwings.description": "3D анимированные крылья на спине",
-  "module.soundbasvisual.description": "Визуализация басов музыки и звуков в небе"
+  "module.soundbasvisual.description": "Визуализация басов музыки и звуков в небе",
+  "mode.lightning": "Молнии",
+  "setting.targets": "На кого срабатывает",
+  "setting.targets.players": "Игроки",
+  "setting.targets.mobs": "Мобы",
+  "setting.targets.all": "Игроки и мобы",
+  "setting.targets.friends": "Только друзья"
 }

@@ -89,6 +89,37 @@ public final class SceneMesh {
             return new Vertex(p, n, alpha(v.color, opacity * (v.color >>> 24) / 255));
         }
 
+        public void box(Vec3 center, double rx, double ry, double rz, int color) {
+            block(center, point(rx, 0, 0), point(0, ry, 0), point(0, 0, rz), color);
+        }
+
+        /** A closed block; the three vectors are its oriented half-axes. */
+        public void block(Vec3 center, Vec3 x, Vec3 y, Vec3 z, int color) {
+            Vec3[] p = new Vec3[8];
+            for (int i = 0; i < 8; i++) p[i] = center.add(x.scale((i & 1) == 0 ? -1 : 1))
+                    .add(y.scale((i & 2) == 0 ? -1 : 1)).add(z.scale((i & 4) == 0 ? -1 : 1));
+            int[][] sides = {{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6}};
+            for (int[] s : sides) {
+                triangle(p[s[0]], p[s[1]], p[s[2]], color);
+                triangle(p[s[0]], p[s[2]], p[s[3]], color);
+            }
+        }
+
+        public void beam(Vec3 start, Vec3 end, double width, double depth, int color) {
+            Vec3 y = end.subtract(start);
+            if (y.lengthSqr() < 1e-12) return;
+            Vec3 x = y.normalize().cross(Math.abs(y.normalize().y) < .95 ? UP : point(0, 0, 1)).normalize();
+            Vec3 z = x.cross(y).normalize();
+            block(start.lerp(end, .5), x.scale(width), y.scale(.5), z.scale(depth), color);
+        }
+
+        public void frame(Vec3 center, Vec3 x, Vec3 y, double thickness, int color) {
+            Vec3 a = center.subtract(x).subtract(y), b = center.add(x).subtract(y);
+            Vec3 c = center.add(x).add(y), d = center.subtract(x).add(y);
+            beam(a,b,thickness,thickness,color); beam(b,c,thickness,thickness,color);
+            beam(c,d,thickness,thickness,color); beam(d,a,thickness,thickness,color);
+        }
+
         public void oval(Vec3 center, double rx, double ry, double rz, int detail, int color) {
             int rows = detail / 2;
             for (int y = 0; y < rows; y++) for (int x = 0; x < detail; x++) {

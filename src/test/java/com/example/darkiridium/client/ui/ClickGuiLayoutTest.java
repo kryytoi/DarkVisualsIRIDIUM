@@ -4,12 +4,12 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClickGuiLayoutTest {
-    @Test void allSixTabsAndRowsFitAtCommonGuiScales() {
+    @Test void allSevenTabsAndRowsFitAtCommonGuiScales() {
         for (int[] screen : new int[][]{{320, 180}, {426, 240}, {480, 280}, {640, 360}, {1920, 1080}}) {
             var layout = ClickGuiLayout.calculate(screen[0], screen[1]);
             assertEquals(screen[0], layout.width()); assertEquals(screen[1], layout.height());
             var group = layout.navigation();
-            for (int tab = 0; tab < 6; tab++) {
+            for (int tab = 0; tab < 7; tab++) {
                 var rect = layout.tab(tab);
                 assertTrue(rect.x() >= group.x() && rect.y() >= group.y());
                 assertTrue(rect.right() <= group.right() && rect.bottom() <= group.bottom());

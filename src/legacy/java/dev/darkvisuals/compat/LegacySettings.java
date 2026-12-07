@@ -56,9 +56,20 @@ public final class LegacySettings {
             output.add(device); output.add(mode); return;
         }
         if(original instanceof EnumSetting enumeration) {
-            List<String> choices=Arrays.stream(value.getClass().getEnumConstants()).map(v->((Enum<?>)v).name()).toList();
-            adapted=FeatureSetting.choice(id,label,((Enum<?>)value).name(),choices).bind(
-                    ()->new JsonPrimitive(((Enum<?>)enumeration.getValue()).name()),v->enumeration.setEnumValue(v.getAsString()));
+            Object[] constants=value.getClass().getEnumConstants();
+            List<String> choices=Arrays.stream(constants).map(v->((Enum<?>)v).name()).toList();
+            adapted=FeatureSetting.choice(id,label,((Enum<?>)value).name(),choices)
+                    .choiceLabels(name->{
+                        for(Object constant:constants) {
+                            if(((Enum<?>)constant).name().equals(name)) {
+                                return constant instanceof dev.darkvisuals.modules.settings.api.Nameable named
+                                        ?named.getName():name;
+                            }
+                        }
+                        return name;
+                    })
+                    .bind(()->new JsonPrimitive(((Enum<?>)enumeration.getValue()).name()),
+                            v->enumeration.setEnumValue(v.getAsString()));
         } else if(original instanceof NumberSetting number) {
             adapted=FeatureSetting.number(id,label,number.getValue(),number.getMin(),number.getMax(),Math.max(.0001,number.getIncrement())).bind(
                     ()->new JsonPrimitive(number.getValue()),v->number.setValue(v.getAsFloat()));

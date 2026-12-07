@@ -380,5 +380,11 @@
   "module.shieldbreakfx.description": "Shield break and disable visual effects",
   "module.crystalbreakfx.description": "Crystal explosion with shards and shockwaves",
   "module.customwings.description": "3D animated wings on player back",
-  "module.soundbasvisual.description": "Sky music bass and sound visualizer"
+  "module.soundbasvisual.description": "Sky music bass and sound visualizer",
+  "mode.lightning": "Lightning",
+  "setting.targets": "Targets",
+  "setting.targets.players": "Players",
+  "setting.targets.mobs": "Mobs",
+  "setting.targets.all": "Players and mobs",
+  "setting.targets.friends": "Friends only"
 }

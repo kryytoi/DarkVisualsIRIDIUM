@@ -19,6 +19,7 @@ public final class FeatureSetting {
     private java.util.function.BooleanSupplier visible=()->true;
     private java.util.function.Supplier<JsonElement> externalRead;
     private java.util.function.Consumer<JsonElement> externalWrite;
+    private java.util.function.Function<String,String> choiceLabels=java.util.function.Function.identity();
 
     private FeatureSetting(String id, String label, Kind kind, JsonElement initial,
                            List<String> choices, double min, double max, double step, Runnable action) {
@@ -62,6 +63,11 @@ public final class FeatureSetting {
     public FeatureSetting bind(java.util.function.Supplier<JsonElement> read,java.util.function.Consumer<JsonElement> write) {
         externalRead=read; externalWrite=write; return this;
     }
+    /** Display-only translation for stable choice values, resolved each frame after resources load. */
+    public FeatureSetting choiceLabels(java.util.function.Function<String,String> labels) {
+        choiceLabels=java.util.Objects.requireNonNull(labels); return this;
+    }
+    public String choiceLabel(String value) { return choiceLabels.apply(value); }
     public List<String> choices() { return choices; }
     public double minimum() { return minimum; }
     public double maximum() { return maximum; }
@@ -91,7 +97,9 @@ public final class FeatureSetting {
                 if (!primitive.isNumber() || input.getAsDouble()!=input.getAsInt()) throw new IllegalArgumentException("Expected ARGB integer");
                 input=new JsonPrimitive(input.getAsInt());
             }
-            case CHOICE -> { if (!primitive.isString() || !choices.contains(input.getAsString())) throw new IllegalArgumentException("Unknown choice"); }
+            case CHOICE -> {
+                if (!primitive.isString() || !choices.contains(input.getAsString())) throw new IllegalArgumentException("Unknown choice");
+            }
             case TEXT -> { if (!primitive.isString() || input.getAsString().length()>2048) throw new IllegalArgumentException("Invalid text"); }
             default -> { }
         }

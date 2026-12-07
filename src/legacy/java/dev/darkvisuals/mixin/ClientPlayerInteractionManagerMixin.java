@@ -18,19 +18,21 @@ public abstract class ClientPlayerInteractionManagerMixin {
 
 	@Inject(method = "attack", at = @At("HEAD"), cancellable = true)
 	private void darkvisuals$preventFriendAttack(Player player, Entity target, CallbackInfo ci) {
+		if (!(target instanceof Player pe)) return;
+		String namePrimary = pe.getGameProfile().name();
+		String nameAlt = pe.getName() != null ? pe.getName().getString() : namePrimary;
+		boolean friend = dev.darkvisuals.client.managers.FriendsManager.checkFriend(namePrimary)
+				|| dev.darkvisuals.client.managers.FriendsManager.checkFriend(nameAlt);
+		if (!friend) return;
+
+		if (com.example.darkiridium.client.visual.FriendsFeature.protectFriends()) {
+			ci.cancel();
+			return;
+		}
 		FriendHelper fh = darkvisuals.getInstance().getModuleManager().getModule(FriendHelper.class);
 		if (fh == null || !fh.isToggled()) return;
-
 		BooleanSetting noFriendDamage = fh.getNoFriendDamage();
-		if (noFriendDamage == null || !noFriendDamage.getValue()) return;
-
-		if (target instanceof Player pe) {
-			String namePrimary = pe.getGameProfile().name();
-			String nameAlt = pe.getName() != null ? pe.getName().getString() : namePrimary;
-			if (dev.darkvisuals.client.managers.FriendsManager.checkFriend(namePrimary) || dev.darkvisuals.client.managers.FriendsManager.checkFriend(nameAlt)) {
-				ci.cancel();
-			}
-		}
+		if (noFriendDamage != null && noFriendDamage.getValue()) ci.cancel();
 	}
 
 	@Inject(method = "handleInventoryMouseClick", at = @At("HEAD"), cancellable = true)

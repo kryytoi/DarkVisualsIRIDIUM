@@ -4,8 +4,8 @@ import com.example.darkiridium.client.clickgui.ClickGuiManager;
 import com.example.darkiridium.client.feature.BaseFeature;
 import com.example.darkiridium.client.feature.FeatureSetting;
 import dev.darkvisuals.client.util.renderer.Render3D;
-import dev.darkvisuals.client.util.renderer.Vertex;
-import dev.darkvisuals.client.util.renderer.VertexCollection;
+import dev.darkvisuals.client.util.renderer.Render3D.Vertex;
+import dev.darkvisuals.client.util.renderer.Render3D.VertexCollection;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -40,7 +40,9 @@ public final class SkeletonEsp extends BaseFeature {
 
     public static void drawWorld(DeltaTracker ticks) {
         Minecraft mc = Minecraft.getInstance();
-        if (!INSTANCE.isEnabled() || mc.level == null || mc.player == null) return;
+        boolean moduleOn = INSTANCE.isEnabled();
+        boolean friendsOn = FriendsFeature.skeletonOnFriends();
+        if ((!moduleOn && !friendsOn) || mc.level == null || mc.player == null) return;
 
         float partial = ticks.getGameTimeDeltaPartialTick(true);
         double maxRange = INSTANCE.range.number();
@@ -49,19 +51,23 @@ public final class SkeletonEsp extends BaseFeature {
         Vec3 selfPos = mc.player.position();
         boolean firstPerson = mc.options.getCameraType().isFirstPerson();
         int baseColor = INSTANCE.color.color() | 0xFF000000;
+        int friendColor = 0xFF9AC5A7;
         List<VertexCollection> bones = new ArrayList<>();
 
         for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living) || !living.isAlive()) continue;
+            boolean friend = friendsOn && FriendsFeature.isFriend(living);
+            if (!friend && !moduleOn) continue;
             if (entity == mc.player && (!INSTANCE.showSelf.bool() || firstPerson)) continue;
-            if (INSTANCE.playersOnly.bool() && !(living instanceof Player)) continue;
-            if (!INSTANCE.playersOnly.bool() && !(living instanceof Player) && (living.getBbHeight() < 1.45f || living.getBbWidth() > 0.95f)) continue;
+            if (!friend && INSTANCE.playersOnly.bool() && !(living instanceof Player)) continue;
+            if (!friend && !INSTANCE.playersOnly.bool() && !(living instanceof Player) && (living.getBbHeight() < 1.45f || living.getBbWidth() > 0.95f)) continue;
 
             double distSq = living.position().distanceToSqr(selfPos);
             if (distSq > maxDistSq) continue;
 
             float fade = 1f - (float) (Math.sqrt(distSq) / Math.max(1.0, maxRange)) * 0.45f;
-            int argb = ((Math.clamp(Math.round(235 * fade), 40, 255)) << 24) | (baseColor & 0xFFFFFF);
+            int argb = ((Math.clamp(Math.round(235 * fade), 40, 255)) << 24)
+                    | ((friend ? friendColor : baseColor) & 0xFFFFFF);
             appendSkeleton(bones, living, partial, cam, argb);
         }
 

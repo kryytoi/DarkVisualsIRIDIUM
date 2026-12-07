@@ -11,6 +11,7 @@ import dev.darkvisuals.client.events.impl.EventAttackEntity;
 import dev.darkvisuals.modules.api.Category;
 import dev.darkvisuals.modules.api.Module;
 import dev.darkvisuals.modules.settings.impl.BooleanSetting;
+import dev.darkvisuals.modules.settings.impl.EnumSetting;
 import dev.darkvisuals.modules.settings.impl.ListSetting;
 import dev.darkvisuals.modules.settings.impl.NumberSetting;
 import dev.darkvisuals.client.util.animations.Animation;
@@ -37,39 +38,52 @@ import dev.darkvisuals.client.render.renderers.SoulRenderer;
 public class TargetEsp extends Module implements ThemeManager.ThemeChangeListener {
 
     private static final float BASE_SIZE = 5.0f;
-    private static final String markerType = "";
 
-    private final BooleanSetting modeMarker = new BooleanSetting("mode.marker", true, () -> false);
-    private final BooleanSetting modeGhosts = new BooleanSetting("mode.soul", false, () -> false);
-    private final BooleanSetting modeJello = new BooleanSetting("mode.circle", false, () -> false);
-    private final BooleanSetting modeCrystals = new BooleanSetting("mode.crystals", false, () -> false);
-    private final BooleanSetting modeSvenya = new BooleanSetting("mode.svenya", false, () -> false);
-    private final BooleanSetting modeLightning = new BooleanSetting("mode.lightning", false, () -> false);
+    public enum TargetAnimation implements dev.darkvisuals.modules.settings.api.Nameable {
+        MARKER("mode.marker"),
+        SOUL("mode.soul"),
+        CIRCLE("mode.circle"),
+        CRYSTALS("mode.crystals"),
+        SVENYA("mode.svenya"),
+        LIGHTNING("mode.lightning");
+
+        private final String key;
+        TargetAnimation(String key) { this.key = key; }
+        @Override public String getName() { return I18n.get(key); }
+    }
+
+    public enum Targets implements dev.darkvisuals.modules.settings.api.Nameable {
+        PLAYERS("setting.targets.players"),
+        MOBS("setting.targets.mobs"),
+        ALL("setting.targets.all"),
+        FRIENDS("setting.targets.friends");
+
+        private final String key;
+        Targets(String key) { this.key = key; }
+        @Override public String getName() { return I18n.get(key); }
+    }
+
+    private final EnumSetting<Targets> targets = new EnumSetting<>("setting.targets", Targets.PLAYERS);
+    private final EnumSetting<TargetAnimation> animationMode = new EnumSetting<>("setting.animationMode", TargetAnimation.MARKER);
 
     private final BooleanSetting modeMarkerOld = new BooleanSetting("old", false, () -> false);
     private final BooleanSetting modeMarkerNew = new BooleanSetting("new", true, () -> false);
 
-    private final ListSetting mode = new ListSetting(
-            I18n.get("setting.animationMode"),
-            true,
-            modeMarker, modeGhosts, modeJello, modeCrystals, modeSvenya, modeLightning
-    );
-
     private final NumberSetting markerScale = new NumberSetting("setting.markerSize", 3.0f, 0.5f, 8.0f, 0.1f);
-    private final BooleanSetting markerGlow = new BooleanSetting("setting.markerGlow", true, () -> modeMarker.getValue());
+    private final BooleanSetting markerGlow = new BooleanSetting("setting.markerGlow", true, () -> animationMode.getValue() == TargetAnimation.MARKER);
     private final NumberSetting markerGlowIntensity = new NumberSetting("setting.glowIntensity", 0.8f, 0.1f, 2.0f, 0.1f);
-    private final BooleanSetting markerHitFlash = new BooleanSetting("setting.hitFlash", true, () -> modeMarker.getValue());
+    private final BooleanSetting markerHitFlash = new BooleanSetting("setting.hitFlash", true, () -> animationMode.getValue() == TargetAnimation.MARKER);
     private ListSetting markerMode = new ListSetting("setting.markerMode", true, modeMarkerOld, modeMarkerNew);
 
     private final NumberSetting ghostsScale = new NumberSetting("setting.ghostsScale", 0.3f, 0.1f, 1.0f, 0.05f);
     private final NumberSetting ghostsParticleDensity = new NumberSetting("setting.particleDensity", 14, 5, 20, 1);
-    private final BooleanSetting ghostsGlow = new BooleanSetting("setting.markerGlow", true, () -> modeGhosts.getValue());
+    private final BooleanSetting ghostsGlow = new BooleanSetting("setting.markerGlow", true, () -> isMode(TargetAnimation.SOUL));
     private final NumberSetting ghostsGlowIntensity = new NumberSetting("setting.glowIntensity", 0.5f, 0.1f, 1.5f, 0.1f);
     private final NumberSetting ghostsAlpha = new NumberSetting("setting.alpha", 1.0f, 0.1f, 1.0f, 0.1f);
 
     private final NumberSetting jelloHeight = new NumberSetting("setting.jelloHeight", 1.5f, 0.5f, 3.0f, 0.1f);
     private final NumberSetting jelloAnimationSpeed = new NumberSetting("setting.animationSpeed", 2500.0f, 1000.0f, 5000.0f, 100.0f);
-    private final BooleanSetting jelloGlow = new BooleanSetting("setting.markerGlow", true, () -> modeJello.getValue());
+    private final BooleanSetting jelloGlow = new BooleanSetting("setting.markerGlow", true, () -> isMode(TargetAnimation.CIRCLE));
     private final NumberSetting jelloGlowIntensity = new NumberSetting("setting.glowIntensity", 0.5f, 0.1f, 1.5f, 0.1f);
     private final NumberSetting jelloAlpha = new NumberSetting("setting.alpha", 1.0f, 0.1f, 1.0f, 0.1f);
 
@@ -86,11 +100,13 @@ public class TargetEsp extends Module implements ThemeManager.ThemeChangeListene
 
     public TargetEsp() {
         super("TargetEsp", Category.Render, I18n.get("module.targetesp.description"));
-        getSettings().add(mode);
+        getSettings().add(targets);
+        getSettings().add(animationMode);
         getSettings().add(markerScale);
         getSettings().add(markerGlow);
         getSettings().add(markerGlowIntensity);
         getSettings().add(markerHitFlash);
+        getSettings().add(markerMode);
         getSettings().add(ghostsScale);
         getSettings().add(ghostsParticleDensity);
         getSettings().add(ghostsGlow);
@@ -103,31 +119,46 @@ public class TargetEsp extends Module implements ThemeManager.ThemeChangeListene
         getSettings().add(jelloAlpha);
         getSettings().add(svenyaSpeed);
 
-        markerScale.setVisible(() -> modeMarker.getValue());
-        markerGlow.setVisible(() -> modeMarker.getValue());
-        markerGlowIntensity.setVisible(() -> modeMarker.getValue() && markerGlow.getValue());
-        markerHitFlash.setVisible(() -> modeMarker.getValue());
-        markerMode.setVisible(() -> modeMarker.getValue());
+        markerScale.setVisible(() -> isMode(TargetAnimation.MARKER));
+        markerGlow.setVisible(() -> isMode(TargetAnimation.MARKER));
+        markerGlowIntensity.setVisible(() -> isMode(TargetAnimation.MARKER) && markerGlow.getValue());
+        markerHitFlash.setVisible(() -> isMode(TargetAnimation.MARKER));
+        markerMode.setVisible(() -> isMode(TargetAnimation.MARKER));
 
-        ghostsScale.setVisible(() -> modeGhosts.getValue());
-        ghostsParticleDensity.setVisible(() -> modeGhosts.getValue());
-        ghostsGlow.setVisible(() -> modeGhosts.getValue());
-        ghostsGlowIntensity.setVisible(() -> modeGhosts.getValue() && ghostsGlow.getValue());
-        ghostsAlpha.setVisible(() -> modeGhosts.getValue());
+        ghostsScale.setVisible(() -> isMode(TargetAnimation.SOUL));
+        ghostsParticleDensity.setVisible(() -> isMode(TargetAnimation.SOUL));
+        ghostsGlow.setVisible(() -> isMode(TargetAnimation.SOUL));
+        ghostsGlowIntensity.setVisible(() -> isMode(TargetAnimation.SOUL) && ghostsGlow.getValue());
+        ghostsAlpha.setVisible(() -> isMode(TargetAnimation.SOUL));
 
-        jelloHeight.setVisible(() -> modeJello.getValue());
-        jelloAnimationSpeed.setVisible(() -> modeJello.getValue());
-        jelloGlow.setVisible(() -> modeJello.getValue());
-        jelloGlowIntensity.setVisible(() -> modeJello.getValue() && jelloGlow.getValue());
-        jelloAlpha.setVisible(() -> modeJello.getValue());
+        jelloHeight.setVisible(() -> isMode(TargetAnimation.CIRCLE));
+        jelloAnimationSpeed.setVisible(() -> isMode(TargetAnimation.CIRCLE));
+        jelloGlow.setVisible(() -> isMode(TargetAnimation.CIRCLE));
+        jelloGlowIntensity.setVisible(() -> isMode(TargetAnimation.CIRCLE) && jelloGlow.getValue());
+        jelloAlpha.setVisible(() -> isMode(TargetAnimation.CIRCLE));
 
-        svenyaSpeed.setVisible(() -> modeSvenya.getValue());
+        svenyaSpeed.setVisible(() -> isMode(TargetAnimation.SVENYA));
 
         this.themeManager = ThemeManager.getInstance();
         this.currentColor = themeManager.getThemeColor();
         themeManager.addThemeChangeListener(this);
         this.soulRenderer = new SoulRenderer(themeManager);
         this.jelloRenderer = new JelloRenderer(themeManager);
+    }
+
+    private boolean isMode(TargetAnimation animation) {
+        return animationMode.getValue() == animation;
+    }
+
+    private boolean allowedTarget(LivingEntity entity) {
+        boolean friend = com.example.darkiridium.client.visual.FriendsFeature.isFriend(entity);
+        boolean player = entity instanceof net.minecraft.world.entity.player.Player;
+        return switch (targets.getValue()) {
+            case PLAYERS -> player;
+            case MOBS -> !player;
+            case ALL -> true;
+            case FRIENDS -> friend;
+        };
     }
 
     @Override
@@ -227,7 +258,7 @@ public class TargetEsp extends Module implements ThemeManager.ThemeChangeListene
             EntityHitResult hit = (EntityHitResult) mc.hitResult;
             if (hit.getEntity() instanceof LivingEntity) {
                 LivingEntity living = (LivingEntity) hit.getEntity();
-                if (living.isAlive()) {
+                if (living.isAlive() && allowedTarget(living)) {
                     Vec3 center = entityCenter(living, e);
 
                     if (isInvisibleAndUnrevealed(living)) {
@@ -261,8 +292,9 @@ public class TargetEsp extends Module implements ThemeManager.ThemeChangeListene
         if (lastTarget != null) {
             boolean killed = !lastTarget.isAlive();
             boolean expired = (now - lastSeenTime) > ESP_DURATION;
+            boolean noLongerAllowed = !allowedTarget(lastTarget);
 
-            if (killed || expired) {
+            if (killed || expired || noLongerAllowed) {
                 Vec3 centerForFade;
                 try {
                     centerForFade = entityCenter(lastTarget, e);
@@ -308,53 +340,7 @@ public class TargetEsp extends Module implements ThemeManager.ThemeChangeListene
         svenyaAnimation.update(grow);
         lightningAnimation.update(grow);
 
-        if (modeMarker.getValue() && (modeGhosts.getValue() || modeJello.getValue() || modeCrystals.getValue() || modeSvenya.getValue() || modeLightning.getValue())) {
-            modeGhosts.setValue(false);
-            modeJello.setValue(false);
-            modeCrystals.setValue(false);
-            modeSvenya.setValue(false);
-            modeLightning.setValue(false);
-        }
-        if (modeGhosts.getValue() && (modeMarker.getValue() || modeJello.getValue() || modeCrystals.getValue() || modeSvenya.getValue() || modeLightning.getValue())) {
-            modeMarker.setValue(false);
-            modeJello.setValue(false);
-            modeCrystals.setValue(false);
-            modeSvenya.setValue(false);
-            modeLightning.setValue(false);
-        }
-        if (modeJello.getValue() && (modeMarker.getValue() || modeGhosts.getValue() || modeCrystals.getValue() || modeSvenya.getValue() || modeLightning.getValue())) {
-            modeMarker.setValue(false);
-            modeGhosts.setValue(false);
-            modeCrystals.setValue(false);
-            modeSvenya.setValue(false);
-            modeLightning.setValue(false);
-        }
-        if (modeCrystals.getValue() && (modeMarker.getValue() || modeGhosts.getValue() || modeJello.getValue() || modeSvenya.getValue() || modeLightning.getValue())) {
-            modeMarker.setValue(false);
-            modeGhosts.setValue(false);
-            modeJello.setValue(false);
-            modeSvenya.setValue(false);
-            modeLightning.setValue(false);
-        }
-        if (modeSvenya.getValue() && (modeMarker.getValue() || modeGhosts.getValue() || modeJello.getValue() || modeCrystals.getValue() || modeLightning.getValue())) {
-            modeMarker.setValue(false);
-            modeGhosts.setValue(false);
-            modeJello.setValue(false);
-            modeCrystals.setValue(false);
-            modeLightning.setValue(false);
-        }
-        if (modeLightning.getValue() && (modeMarker.getValue() || modeGhosts.getValue() || modeJello.getValue() || modeCrystals.getValue() || modeSvenya.getValue())) {
-            modeMarker.setValue(false);
-            modeGhosts.setValue(false);
-            modeJello.setValue(false);
-            modeCrystals.setValue(false);
-            modeSvenya.setValue(false);
-        }
-        if (!modeMarker.getValue() && !modeGhosts.getValue() && !modeJello.getValue() && !modeCrystals.getValue() && !modeSvenya.getValue() && !modeLightning.getValue()) {
-            modeMarker.setValue(true);
-        }
-
-        if (modeMarker.getValue()) {
+        if (isMode(TargetAnimation.MARKER)) {
             renderMarker(e);
         }
 
@@ -362,23 +348,23 @@ public class TargetEsp extends Module implements ThemeManager.ThemeChangeListene
             forceFade = false;
             fadeOrigin = null;
         }
-        if (soulAnimation.getValue() <= 0 && forceFade && modeGhosts.getValue()) {
+        if (soulAnimation.getValue() <= 0 && forceFade && isMode(TargetAnimation.SOUL)) {
             fadeOrigin = null;
             fadingTarget = null;
         }
-        if (jelloAnimation.getValue() <= 0 && forceFade && modeJello.getValue()) {
+        if (jelloAnimation.getValue() <= 0 && forceFade && isMode(TargetAnimation.CIRCLE)) {
             fadeOrigin = null;
             fadingTarget = null;
         }
-        if (crystalsAnimation.getValue() <= 0 && forceFade && modeCrystals.getValue()) {
+        if (crystalsAnimation.getValue() <= 0 && forceFade && isMode(TargetAnimation.CRYSTALS)) {
             fadeOrigin = null;
             fadingTarget = null;
         }
-        if (svenyaAnimation.getValue() <= 0 && forceFade && modeSvenya.getValue()) {
+        if (svenyaAnimation.getValue() <= 0 && forceFade && isMode(TargetAnimation.SVENYA)) {
             fadeOrigin = null;
             fadingTarget = null;
         }
-        if (lightningAnimation.getValue() <= 0 && forceFade && modeLightning.getValue()) {
+        if (lightningAnimation.getValue() <= 0 && forceFade && isMode(TargetAnimation.LIGHTNING)) {
             fadeOrigin = null;
             fadingTarget = null;
         }
@@ -388,7 +374,7 @@ public class TargetEsp extends Module implements ThemeManager.ThemeChangeListene
     public void onRender3D(EventRender3D.Game e) {
         if (fullNullCheck()) return;
 
-        if (modeGhosts.getValue()) {
+        if (isMode(TargetAnimation.SOUL)) {
             if (lastTarget != null || (fadingTarget != null && soulAnimation.getValue() > 0)) {
                 LivingEntity targetToRender = fadingTarget != null ? fadingTarget : lastTarget;
                 soulRenderer.render(
@@ -399,7 +385,7 @@ public class TargetEsp extends Module implements ThemeManager.ThemeChangeListene
                         getMarkerColor()
                 );
             }
-        } else if (modeJello.getValue()) {
+        } else if (isMode(TargetAnimation.CIRCLE)) {
             if (lastTarget != null || (fadingTarget != null && jelloAnimation.getValue() > 0)) {
                 LivingEntity targetToRender = fadingTarget != null ? fadingTarget : lastTarget;
                 jelloRenderer.render(
@@ -409,15 +395,15 @@ public class TargetEsp extends Module implements ThemeManager.ThemeChangeListene
                         jelloAnimation.getValue(), getMarkerColor()
                 );
             }
-        } else if (modeCrystals.getValue()) {
+        } else if (isMode(TargetAnimation.CRYSTALS)) {
             if (lastTarget != null || (fadingTarget != null && crystalsAnimation.getValue() > 0)) {
                 renderCrystals(e);
             }
-        } else if (modeSvenya.getValue()) {
+        } else if (isMode(TargetAnimation.SVENYA)) {
             if (lastTarget != null || (fadingTarget != null && svenyaAnimation.getValue() > 0)) {
                 renderSvenya(e);
             }
-        } else if (modeLightning.getValue()) {
+        } else if (isMode(TargetAnimation.LIGHTNING)) {
             if (lastTarget != null || (fadingTarget != null && lightningAnimation.getValue() > 0)) {
                 renderLightningRing(e);
             }

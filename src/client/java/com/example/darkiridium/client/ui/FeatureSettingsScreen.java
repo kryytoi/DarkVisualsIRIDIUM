@@ -40,7 +40,8 @@ final class FeatureSettingsScreen extends AnimatedClickGuiScreen {
                 case BOOLEAN -> IridiumUi.tr(setting.bool()?"options.on":"options.off").getString();
                 case NUMBER -> format(setting.number());
                 case KEY -> mouseBinding(setting)?"Mouse "+((int)setting.number()+1):com.example.darkiridium.client.feature.FeatureBinds.keyName((int)setting.number()).getString();
-                case COLOR -> String.format("#%08X",setting.color());
+                case COLOR -> String.format("#%06X", setting.color() & 0xFFFFFF);
+                case CHOICE -> setting.choiceLabel(setting.text());
                 case ACTION -> "›";
                 default -> setting.text();
             };
@@ -59,6 +60,7 @@ final class FeatureSettingsScreen extends AnimatedClickGuiScreen {
                             catch(IOException failure) { error="darkiridium.clickgui.write_error"; }
                         }
                         case KEY -> minecraft.setScreen(new SettingBindScreen(setting));
+                        case COLOR -> minecraft.setScreen(new ColorPaletteScreen(FeatureSettingsScreen.this, parent, feature, setting));
                         default -> minecraft.setScreen(new ValueScreen(setting));
                     }
                 },ClickGuiButton.Presentation.ROW);

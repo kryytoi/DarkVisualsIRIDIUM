@@ -54,7 +54,9 @@ final class HudSmokeTest {
     private Module active;
     private com.sun.net.httpserver.HttpServer browserFixture;
     private int killMode;
-    private long killCaptureAt;
+    private long killCaptureAt, killStarted;
+    private int killStage, cosmeticShot;
+    private long killDuration;
     private final List<KillEffect.Mode> killModes = List.of(KillEffect.Mode.FPV, KillEffect.Mode.TORNADO,
             KillEffect.Mode.CHAINS, KillEffect.Mode.FROST, KillEffect.Mode.RAGDOLL, KillEffect.Mode.NEW_YEAR);
     private List<Module> visuals;
@@ -98,7 +100,8 @@ final class HudSmokeTest {
             }
             if(phase==0) {
                 require(!ClickGuiManager.get().loadFailed(),"Configuration loads with every migrated setting");
-                require(darkvisuals.getInstance().getModuleManager().getModules().size()==177,"All 177 legacy modules registered");
+                require(darkvisuals.getInstance().getModuleManager().getModules().size()==LegacyRegistry.CLASSES.size(),
+                        "All legacy modules registered");
                 require(ClickGuiManager.get().features().features().size()>=180,"Native and migrated features are registered");
                 for(var feature:ClickGuiManager.get().features().features()) feature.settings();
                 System.out.println("HUD_SMOKE: registered " + ClickGuiManager.get().features().features().size() + " features");
@@ -305,8 +308,8 @@ final class HudSmokeTest {
                     phase=544;
                 }
                 case 544 -> {
-                    require(Wardrobe.CATALOG.stream().filter(Wardrobe.Item::seasonal).count()==10
-                            && Wardrobe.CATALOG.size()==30, "Wardrobe contains twenty regular and ten seasonal items");
+                    require(Wardrobe.CATALOG.stream().filter(Wardrobe.Item::seasonal).count()==20
+                            && Wardrobe.CATALOG.size()==80, "Wardrobe contains sixty regular and twenty seasonal items");
                     require(mc.screen.mouseScrolled(mc.screen.width * .31, mc.screen.height * .54, 0, -4),
                             "Wardrobe supports continuous scrolling");
                     press(mc,"darkiridium.wardrobe.seasonal");
@@ -324,13 +327,73 @@ final class HudSmokeTest {
                 case 545 -> {
                     if (MenuSmokeTest.awaitingScreenshot()) return;
                     if (Boolean.getBoolean("darkiridium.cosmeticsSmoke")) {
-                        Files.writeString(mc.gameDirectory.toPath().resolve("darkiridium-smoke-result.txt"),"PASS");
-                        System.out.println("COSMETICS_SMOKE_PASSED");
-                        mc.stop();
+                        mc.setScreen(null);
+                        var cosmetics=darkvisuals.getInstance().getModuleManager().getModule(dev.darkvisuals.modules.impl.render.Cosmetics.class);
+                        cosmetics.setEnabled(true);
+                        cosmetics.getCrownSetting().setValue(true);
+                        cosmetics.getWings2Setting().setValue(true);
+                        cosmetics.getPetZombieSetting().setValue(true);
+                        mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+                        mc.options.hideGui=true;
+                        cosmeticShot=0;
+                        phase=5451;
                         return;
                     }
                     mc.screen.onClose();
                     phase=546;
+                }
+                case 5451 -> {
+                    if (MenuSmokeTest.awaitingScreenshot()) return;
+                    if (cosmeticShot == 3) {
+                        mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                        mc.options.hideGui=false;
+                        mc.setScreen(new ClickGuiScreen());
+                        phase=5452;
+                        return;
+                    }
+                    mc.player.setYRot(cosmeticShot*120);
+                    mc.player.setYBodyRot(cosmeticShot*120);
+                    mc.player.setYHeadRot(cosmeticShot*120);
+                    MenuSmokeTest.capture(mc,"cosmetics-player-"+cosmeticShot+".png");
+                    cosmeticShot++;
+                }
+                case 5452 -> {
+                    var tabs=mc.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                            .filter(b->b.getMessage().getString().equals("Friends")).toList();
+                    if (tabs.isEmpty()) return;
+                    tabs.getFirst().onPress(new KeyEvent(GLFW.GLFW_KEY_ENTER,0,0));
+                    phase=5453;
+                }
+                case 5453 -> {
+                    var add=mc.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                            .filter(b->b.getMessage().getString().equals(
+                                    net.minecraft.network.chat.Component.translatable("darkiridium.friends.add").getString()))
+                            .findFirst();
+                    if (add.isEmpty()) return;
+                    add.get().onPress(new KeyEvent(GLFW.GLFW_KEY_ENTER,0,0));
+                    phase=5454;
+                }
+                case 5454 -> {
+                    var fields=mc.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).toList();
+                    if (fields.isEmpty()) return;
+                    fields.getFirst().setValue("Iridium_Friend");
+                    mc.screen.keyPressed(new KeyEvent(GLFW.GLFW_KEY_ENTER,0,0));
+                    require(dev.darkvisuals.client.managers.FriendsManager.checkFriend("Iridium_Friend"),
+                            "Friends tab adds a friend by nickname");
+                    phase=5456;
+                }
+                case 5456 -> {
+                    if (!(mc.screen instanceof ClickGuiScreen)) return;
+                    MenuSmokeTest.capture(mc,"friends-tab.png");
+                    phase=5455;
+                }
+                case 5455 -> {
+                    if (MenuSmokeTest.awaitingScreenshot()) return;
+                    require(dev.darkvisuals.client.managers.FriendsManager.getFriends().contains("Iridium_Friend"),
+                            "Friend row is listed in the Friends tab");
+                    dev.darkvisuals.client.managers.FriendsManager.removeFriend("Iridium_Friend");
+                    mc.setScreen(null);
+                    phase=552;
                 }
                 case 546 -> {
                     press(mc,"Iridium AI");
@@ -407,6 +470,12 @@ final class HudSmokeTest {
                     if (legacy.isToggled()) legacy.setEnabled(false);
                     if (killMode == killModes.size()) {
                         mc.options.hideGui=false;
+                        if (Boolean.getBoolean("darkiridium.cosmeticsSmoke")) {
+                            Files.writeString(mc.gameDirectory.toPath().resolve("darkiridium-smoke-result.txt"),"PASS");
+                            System.out.println("COSMETICS_AND_KILL_EFFECTS_SMOKE_PASSED");
+                            mc.stop();
+                            return;
+                        }
                         VisualActions.apply("{\"actions\":[{\"op\":\"enable\",\"id\":\"new-year\",\"enabled\":false}]}");
                         phase=55;
                         return;
@@ -417,6 +486,15 @@ final class HudSmokeTest {
                     String selected=killModes.get(killMode++).name();
                     ClickGuiManager.get().setSetting(feature,mode,new JsonPrimitive(selected));
                     require(mode.text().equals(selected),"KillEffect selects "+selected);
+                    // Для CHAINS увеличиваем длительность, чтобы эффект не исчез раньше скриншотов
+                    if (selected.equals("CHAINS")) {
+                        var chainTimeSetting = legacy.getSettings().stream()
+                                .filter(s -> s instanceof dev.darkvisuals.modules.settings.impl.NumberSetting)
+                                .map(s -> (dev.darkvisuals.modules.settings.impl.NumberSetting) s)
+                                .filter(s -> s.getName().contains("длительность") || s.getName().contains("Цепи: длительность"))
+                                .findFirst();
+                        if (chainTimeSetting.isPresent()) chainTimeSetting.get().setValue(3.5f);
+                    }
                     legacy.setEnabled(true);
                     target.setPos(mc.player.getX(),mc.player.getY(),mc.player.getZ()+6);
                     mc.player.setYRot(0);
@@ -425,15 +503,20 @@ final class HudSmokeTest {
                     target.deathTime=0;
                     darkvisuals.post(new dev.darkvisuals.client.events.impl.EventAttackEntity(mc.player,target));
                     target.setHealth(0);
-                    killCaptureAt=System.nanoTime()+java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(
-                            selected.equals("FPV")?1420:selected.equals("FROST")?1310:970);
+                    killStage=0;
+                    killStarted=System.nanoTime();
+                    killDuration=java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(
+                            selected.equals("RAGDOLL")?12500:selected.equals("CHAINS")?3500:2900);
+                    killCaptureAt=killStarted+killDuration/5;
                     System.out.println("HUD_SMOKE: kill effect " + selected);
                     phase=553;
                 }
                 case 553 -> {
-                    if (System.nanoTime()<killCaptureAt) return;
-                    MenuSmokeTest.capture(mc,"kill-effect-"+killMode+".png");
-                    phase=552;
+                    if (MenuSmokeTest.awaitingScreenshot() || System.nanoTime()<killCaptureAt) return;
+                    MenuSmokeTest.capture(mc,"kill-effect-"+killMode+"-phase-"+killStage+".png");
+                    killStage++;
+                    if(killStage>=3) phase=552;
+                    else killCaptureAt=killStarted+(long)(killDuration*(killStage==1?.5:.86));
                 }
                 case 55 -> {
                     mc.setScreen(null);

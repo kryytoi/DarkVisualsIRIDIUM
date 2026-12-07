@@ -42,6 +42,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.glfw.GLFW;
+import com.example.darkiridium.client.render.SceneMesh;
+import dev.darkvisuals.client.util.renderer.RenderStateGuard;
 
 import java.awt.Color;
 import java.util.ArrayList;
@@ -173,6 +176,8 @@ public class KillEffect extends Module implements ThemeManager.ThemeChangeListen
     private final Map<Integer, Vec3> lastKnownPositions = new ConcurrentHashMap<>();
 
     private ClientLevel trackedWorld;
+    private KillSetPiece heldRagdoll;
+    private boolean grabPressed;
 
     private final List<Effect> effects = new CopyOnWriteArrayList<>();
     private final Random random = new Random();
@@ -220,6 +225,8 @@ public class KillEffect extends Module implements ThemeManager.ThemeChangeListen
         recentTargets.clear();
         lastKnownPositions.clear();
         effects.clear();
+        releaseRagdoll();
+        grabPressed = false;
         trackedWorld = null;
         super.onDisable();
     }
@@ -229,6 +236,8 @@ public class KillEffect extends Module implements ThemeManager.ThemeChangeListen
         recentTargets.clear();
         lastKnownPositions.clear();
         effects.clear();
+        releaseRagdoll();
+        grabPressed = false;
         trackedWorld = mc.level;
     }
 
@@ -272,9 +281,13 @@ public class KillEffect extends Module implements ThemeManager.ThemeChangeListen
 
     @EventHandler
     public void onTick(EventTick event) {
-        if (fullNullCheck()) return;
         syncWorld();
+        if (fullNullCheck()) return;
         long now = System.currentTimeMillis();
+        effects.removeIf(effect -> now - effect.spawnTime >= effect.ttl);
+        if (heldRagdoll != null && effects.stream().noneMatch(e -> e.setPiece == heldRagdoll)) releaseRagdoll();
+        updateRagdollGrab();
+        for (Effect effect : effects) if (effect.mode == Mode.RAGDOLL && effect.setPiece != null) effect.setPiece.tick();
 
         for (Map.Entry<Integer, Long> entry : recentTargets.entrySet()) {
             int entityId = entry.getKey();
@@ -320,6 +333,30 @@ public class KillEffect extends Module implements ThemeManager.ThemeChangeListen
         }
     }
 
+    private void releaseRagdoll() {
+        if (heldRagdoll != null) heldRagdoll.release();
+        heldRagdoll = null;
+    }
+
+    private void updateRagdollGrab() {
+        boolean pressed = mc.screen == null && GLFW.glfwGetMouseButton(mc.getWindow().handle(), GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
+        if (!pressed) releaseRagdoll();
+        if (pressed && !grabPressed) {
+            Vec3 eye = mc.player.getEyePosition(), view = mc.player.getLookAngle();
+            var obstruction = mc.level.clip(new net.minecraft.world.level.ClipContext(eye, eye.add(view.scale(8)),
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
+            double best = obstruction.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    ? obstruction.getLocation().distanceTo(eye) : 8;
+            for (Effect effect : effects) {
+                if (effect.mode != Mode.RAGDOLL || effect.setPiece == null) continue;
+                double distance = effect.setPiece.pick(eye, view);
+                if (distance < best) { best = distance; heldRagdoll = effect.setPiece; }
+            }
+            if (heldRagdoll != null) heldRagdoll.grab(eye, view);
+        }
+        grabPressed = pressed;
+    }
+
     private void forget(int entityId) {
         recentTargets.remove(entityId);
         lastKnownPositions.remove(entityId);
@@ -330,6 +367,10 @@ public class KillEffect extends Module implements ThemeManager.ThemeChangeListen
         if (recentTargets.remove(entityId) == null) return;
         lastKnownPositions.remove(entityId);
         Mode currentMode = mode.getValue();
+        while (effects.size() >= KillMotion.MAX_EFFECTS) {
+            Effect removed = effects.removeFirst();
+            if (removed.setPiece == heldRagdoll) releaseRagdoll();
+        }
 
         if (currentMode == Mode.PULSE) {
             float maxRadius = pulseSize.getValue();
@@ -478,8 +519,8 @@ public class KillEffect extends Module implements ThemeManager.ThemeChangeListen
         PoseStack matrices = event.getMatrices();
         Vec3 cam = mc.getEntityRenderDispatcher().camera.position();
 
-        setupRenderState();
-        try {
+        try (var ignored = new RenderStateGuard()) {
+            setupRenderState();
             for (Effect effect : effects) {
                 float t = Mth.clamp((now - effect.spawnTime) / (float) effect.ttl, 0f, 1f);
 
@@ -495,13 +536,11 @@ public class KillEffect extends Module implements ThemeManager.ThemeChangeListen
                 } else if (effect.mode == Mode.CHAINS && effect.chains != null) {
                     renderChains(matrices, cam, effect, themeColor, t, now);
                 } else if (effect.setPiece != null) {
-                    effect.setPiece.draw(matrices, effect.mode, t);
+                    effect.setPiece.draw(matrices, effect.mode, t, event.getTickDelta(), themeColor);
                 } else if (effect.rick != null) {
                     renderRickEffect(matrices, cam, effect, now, t);
                 }
             }
-        } finally {
-            restoreRenderState();
         }
     }
 
@@ -1241,118 +1280,63 @@ public class KillEffect extends Module implements ThemeManager.ThemeChangeListen
 
     // ---------------------------------------------------------------- Цепи
 
-    private static final int[] CHAIN_METAL   = {205, 205, 215};
-    private static final int[] CHAIN_SHADOW  = {120, 120, 132};
-    private static final float CHAIN_TOP_HEIGHT = 6.5f;
-    private static final float CHAIN_DROP_END_TICK = 0.28f;
-    private static final float CHAIN_LINK_STEP = 0.16f;
+    private static final float CHAIN_DROP_END_TICK = 0.34f;
 
     private void renderChains(PoseStack matrices, Vec3 cam, Effect effect, Color themeColor, float t, long now) {
-        ChainData d = effect.chains;
-
-        float drop = Easing.EASE_OUT_CUBIC.apply(phase(t, 0f, CHAIN_DROP_END_TICK));
-        float pullRaw = phase(t, CHAIN_DROP_END_TICK, 0.88f);
-        float pull = Easing.FAST_IN.apply(pullRaw);
-        float fadeOut = 1f - phase(t, 0.8f, 1f);
-        int alpha = (int) (235 * Mth.clamp(fadeOut, 0f, 1f));
-        if (alpha <= 3) return;
-
-        // металл с лёгким подкрасом темы
-        int r = (CHAIN_METAL[0] * 87 + themeColor.getRed() * 13) / 100;
-        int g = (CHAIN_METAL[1] * 87 + themeColor.getGreen() * 13) / 100;
-        int b = (CHAIN_METAL[2] * 87 + themeColor.getBlue() * 13) / 100;
-        int sr = (CHAIN_SHADOW[0] * 87 + themeColor.getRed() * 13) / 100;
-        int sg = (CHAIN_SHADOW[1] * 87 + themeColor.getGreen() * 13) / 100;
-        int sb = (CHAIN_SHADOW[2] * 87 + themeColor.getBlue() * 13) / 100;
-
-        float depth = Math.max(0.4f, chainDepth.getValue());
-        float victimTop = d.height;
-
-        // --- призрак жертвы утаскивается вниз ---
-        float ghostY = (float) effect.origin.y - depth * pull;
-        float resistance = (float) Math.sin(55 * t) * (1 - pull) * Math.min(drop, .65f) * .18f;
-        if (fadeOut > 0.02f) {
-            RenderSystem.defaultBlendFunc();
-            matrices.pushPose();
-            matrices.translate(effect.origin.x - cam.x + resistance, ghostY - cam.y, effect.origin.z - cam.z);
-            matrices.mulPose(Axis.ZP.rotationDegrees(resistance * 80f));
-            drawVictimGhostTinted(matrices, d.width, d.height, Mth.clamp(fadeOut, 0f, 1f) * 0.9f,
-                    new int[]{(int) (r * 0.62f), (int) (g * 0.62f), (int) (b * 0.62f)});
-            matrices.popPose();
-            RenderSystem.blendFunc(GlStateManager.SrcFactor.SRC_ALPHA, GlStateManager.DstFactor.ONE);
+        ChainData d=effect.chains;
+        double emerge=KillMotion.smooth(KillMotion.phase(t,0,.24));
+        double pull=KillMotion.smooth(KillMotion.phase(t,.34,.88));
+        double fade=1-KillMotion.smooth(KillMotion.phase(t,.8,1));
+        double jerk=Math.sin(KillMotion.phase(t,.24,.42)*Math.PI)*.055;
+        double depth=chainDepth.getValue();
+        int accent=themeColor.getRGB()&0xffffff;
+        int metal=SceneMesh.mix(0xb9aec9,accent,.14);
+        var air=new SceneMesh.Builder();
+        double ghostY=effect.origin.y-depth*pull;
+        double ghostOpacity=emerge*fade;
+        Vec3 center=effect.origin.add(jerk,0,0);
+        // A six-part block silhouette, with cuffs at the actual chain attachment points.
+        air.box(new Vec3(center.x,ghostY+d.height*.86,center.z),d.width*.34,d.height*.13,d.width*.34,SceneMesh.alpha(0x7e6f92,ghostOpacity*.85));
+        air.box(new Vec3(center.x,ghostY+d.height*.54,center.z),d.width*.34,d.height*.18,d.width*.21,SceneMesh.alpha(0x282136,ghostOpacity*.85));
+        for(int side:new int[]{-1,1}) {
+            air.box(new Vec3(center.x+side*d.width*.52,ghostY+d.height*.54,center.z),d.width*.14,d.height*.18,d.width*.2,SceneMesh.alpha(metal,ghostOpacity*.8));
+            air.box(new Vec3(center.x+side*d.width*.18,ghostY+d.height*.18,center.z),d.width*.15,d.height*.18,d.width*.2,SceneMesh.alpha(0x443954,ghostOpacity*.85));
         }
-
-        // --- N цепей тянут вниз ---
-        int count = Math.max(1, (int) Math.min(5f, chainsCount.getValue()));
-
-        Tesselator tessellator = Tesselator.getInstance();
-        BufferBuilder buffer = tessellator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        PoseStack chainStack = new PoseStack();
-
-        for (int i = 0; i < count; i++) {
-            double ang = (Math.PI * 2.0 * i) / count + 0.7;
-            float rad = d.width * 0.55f + 0.05f;
-            float ax = (float) (Math.cos(ang) * rad);
-            float az = (float) (Math.sin(ang) * rad);
-
-            // лёгкое раскачивание цепи при рывке
-            float sway = (float) Math.sin(now / 170.0 + i * 2.1) * 0.035f
-                    * (0.4f + 0.6f * Math.min(1f, drop));
-
-            float bottomY = (float) effect.origin.y - depth - .32f;
-            float anchorY = Math.max(bottomY, (float) effect.origin.y - .03f - depth * pull);
-            float lowerY = anchorY + (ghostY + victimTop * .66f - anchorY) * drop;
-            float len = lowerY - bottomY;
-            if (len <= 0.02f) continue;
-            int links = Math.max(2, (int) (len / CHAIN_LINK_STEP));
-
-            chainStack.pushPose();
-            chainStack.translate(effect.origin.x - cam.x, 0, effect.origin.z - cam.z);
-            Matrix4f cm = chainStack.last().pose();
-
-            for (int li = 0; li <= links; li++) {
-                float k = (float) li / (float) links;
-                float ly = lowerY - len * k;
-                // раскачивание сильнее у верха
-                float off = sway * (0.25f + 0.75f * (1f - k)) * k;
-                boolean edge = li >= links - 1 || li == 0;
-                boolean wide = li % 2 == 0;
-                int la = (int) (alpha * (edge ? 1.0f : (wide ? 0.95f : 0.8f)));
-                drawChainRing(buffer, cm,
-                        ax + off + resistance * (1 - k),
-                        ly - (float) cam.y,
-                        az + off * 0.6f,
-                        0.052f, edge ? 0.012f : 0.0095f,
-                        wide,
-                        wide ? r : sr, wide ? g : sg, wide ? b : sb, la);
+        int count=Math.clamp(Math.round(chainsCount.getValue()),1,5);
+        for(int i=0;i<count;i++) {
+            double angle=i*SceneMesh.TAU/count+.7;
+            Vec3 radial=SceneMesh.polar(1,angle), tangent=SceneMesh.point(-radial.z,0,radial.x);
+            // Hooks hang above the victim so the links stay visible while it is dragged down.
+            Vec3 anchor=effect.origin.add(radial.scale(.85+d.width*.25)).add(0,3.2,0);
+            Vec3 cuff=new Vec3(center.x,ghostY+d.height*(.48+(i%2)*.13),center.z).add(radial.scale(d.width*.52));
+            Vec3 tip=anchor.lerp(cuff,emerge);
+            // Vertical rectangular links alternate planes; no horizontal floating discs.
+            double length=anchor.distanceTo(tip);
+            int links=Math.clamp((int)Math.ceil(length/.145),2,52);
+            Vec3 axis=tip.subtract(anchor).normalize();
+            Vec3 across=axis.cross(tangent).normalize();
+            if(across.lengthSqr()<.1) across=radial;
+            for(int j=0;j<=links;j++) {
+                double f=j/(double)links;
+                double slack=Math.sin(f*Math.PI)*(.12*(1-pull))*Math.sin(now/160d+i);
+                Vec3 p=anchor.lerp(tip,f).add(tangent.scale(slack));
+                Vec3 lateral=(j%2==0?tangent:across).scale(.055);
+                air.frame(p,lateral,axis.scale(.09),.02,SceneMesh.alpha(j%2==0?metal:SceneMesh.mix(metal,0x282136,.35),emerge*fade));
             }
-            chainStack.popPose();
+            if(emerge>.01) {
+                air.frame(tip,radial.scale(d.width*.17),tangent.scale(d.width*.25),.028,SceneMesh.alpha(metal,emerge*fade));
+                air.frame(anchor,SceneMesh.point(.16,0,0),SceneMesh.point(0,0,.16),.026,SceneMesh.alpha(0x443954,emerge*fade));
+                air.box(anchor,.09,.09,.09,SceneMesh.alpha(accent,emerge*fade*.9));
+                for(int n=0;n<3;n++) {
+                    Vec3 p=anchor.add(radial.scale((n-1)*.15)).add(0,-.12,0);
+                    air.box(p,.04,.09,.04,SceneMesh.alpha(0x443954,emerge*fade));
+                }
+            }
         }
-        MeshData built = buffer.build();
-        if (built != null) {
-            BufferRenderer.drawWithGlobalProgram(built);
-        }
-    }
-
-    /** Звено-кольцо в горизонтальной плоскости (чередование по X/Z придаёт форму цепи). */
-    private void drawChainRing(BufferBuilder buffer, Matrix4f m,
-                               float cx, float cy, float cz,
-                               float radius, float thickness,
-                               boolean wide,
-                               int r, int g, int b, int alpha) {
-        if (alpha <= 2) return;
-        int seg = 12;
-        float scaleA = wide ? 1.35f : 1.0f;   // вытянуто по оси X
-        float scaleB = wide ? 1.0f : 1.35f;   // вытянуто по оси Z
-        for (int i = 0; i <= seg; i++) {
-            float aStep = (float) (i * (Math.PI * 2.0) / seg);
-            float cosA = Mth.cos(aStep), sinA = Mth.sin(aStep);
-            // внутренняя и внешняя сторона кольца
-            buffer.addVertex(m, cx + cosA * (radius - thickness) * scaleA, cy, cz + sinA * (radius - thickness) * scaleB).setColor(r, g, b, alpha);
-            buffer.addVertex(m, cx + cosA * (radius + thickness) * scaleA, cy, cz + sinA * (radius + thickness) * scaleB).setColor(r, g, b, (int) (alpha * 0.25f));
-            buffer.addVertex(m, cx + cosA * (radius + thickness) * scaleA, cy + thickness * 1.6f, cz + sinA * (radius + thickness) * scaleB).setColor(r, g, b, alpha);
-            buffer.addVertex(m, cx + cosA * (radius - thickness) * scaleA, cy + thickness * 1.6f, cz + sinA * (radius - thickness) * scaleB).setColor(r, g, b, (int) (alpha * 0.25f));
-        }
+        // A broken square seal on the floor makes the downward pull legible.
+        double ring=.7+emerge*.25;
+        air.frame(effect.origin.add(0,.025,0),SceneMesh.point(ring,0,0),SceneMesh.point(0,0,ring),.018,SceneMesh.alpha(accent,emerge*fade*.7));
+        air.drawWorld(matrices,false);
     }
 
     private void tickChainParticles(Effect effect, long now) {

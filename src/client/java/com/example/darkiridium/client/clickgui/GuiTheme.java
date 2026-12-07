@@ -9,6 +9,7 @@ public record GuiTheme(String id, String name, int background, int surface, int 
     public static final List<GuiTheme> BUILTINS = List.of(
             new GuiTheme("iridium", "Iridium", IridiumUi.ON_PRIMARY, IridiumUi.SURFACE, IridiumUi.TEXT, IridiumUi.MUTED, IridiumUi.ACCENT),
             new GuiTheme("frost", "Frost", 0xFF0F171D, 0xFF1D2B35, 0xFFE9F3F8, 0xFFA3B6C2, 0xFF83D9F5),
+            new GuiTheme("christmas", "Merry Christmas", 0xFF101622, 0xFF1B2436, 0xFFF2F6FF, 0xFFB0C0D8, 0xFFF5C76B),
             new GuiTheme("paper", "Paper", 0xFFF1F1F4, 0xFFDEDEE5, 0xFF19191F, 0xFF53535D, 0xFF6731AD));
 
     public GuiTheme {

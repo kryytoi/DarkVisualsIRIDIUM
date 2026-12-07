@@ -10,7 +10,7 @@ public record ClickGuiLayout(int width, int height, float scale) {
         public float right() { return x + width; }
         public float bottom() { return y + height; }
     }
-    private static final float[] TAB_WIDTHS = {200,184,206,214,212,244};
+    private static final float[] TAB_WIDTHS = {200,184,190,206,214,212,244};
     public static ClickGuiLayout calculate(int width, int height) {
         float panelWidth = Math.min(640, Math.min(width * .84f, height * .80f * 600 / 320));
         return new ClickGuiLayout(width,height,panelWidth/600);
@@ -22,7 +22,7 @@ public record ClickGuiLayout(int width, int height, float scale) {
     public float ry(float pixels) { return y()+p(pixels); }
     public Rect panel() { return new Rect(x(),y(),p(2400),p(1280)); }
     public Rect logo() { return new Rect(rx(72),ry(40),p(72),p(72)); }
-    public Rect navigation() { return new Rect(rx(540),ry(28),p(1320),p(92)); }
+    public Rect navigation() { return new Rect(rx(520),ry(28),p(1524),p(92)); }
     public Rect tab(int index) {
         float x = navigation().x()+p(10);
         for(int previous=0;previous<index;previous++) x+=p(TAB_WIDTHS[previous]+8);

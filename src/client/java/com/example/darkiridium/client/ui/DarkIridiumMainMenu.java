@@ -42,6 +42,8 @@ public final class DarkIridiumMainMenu extends Screen {
     private boolean profileHovered;
     private int galleryX, galleryY, galleryWidth, galleryHeight;
     private boolean galleryHovered;
+    private int xmasX, xmasY, xmasWidth, xmasHeight;
+    private boolean xmasHovered;
 
     public DarkIridiumMainMenu() {
         super(IridiumUi.text("Dark Iridium"));
@@ -142,6 +144,12 @@ public final class DarkIridiumMainMenu extends Screen {
             minecraft.setScreen(new ScreenshotGalleryScreen(this));
             return true;
         }
+        if (xmasWidth > 0 && inside(event.x(), event.y(), xmasX, xmasY, xmasWidth, xmasHeight)) {
+            com.example.darkiridium.client.visual.MerryChristmas.toggleFromMenu();
+            impulse = 1f;
+            playChime();
+            return true;
+        }
         return false;
     }
 
@@ -166,7 +174,9 @@ public final class DarkIridiumMainMenu extends Screen {
         idlePhase += elapsed;
         impulse = Math.max(0f, impulse - elapsed * 2.4f);
 
-        graphics.fillGradient(0, 0, width, height, MainMenuStyle.BACKGROUND_TOP, MainMenuStyle.BACKGROUND);
+        if (!com.example.darkiridium.client.visual.MerryChristmas.drawMainMenuBackground(graphics, width, height, alpha)) {
+            graphics.fillGradient(0, 0, width, height, MainMenuStyle.BACKGROUND_TOP, MainMenuStyle.BACKGROUND);
+        }
         if (layout.showScene()) {
             var bounds = sceneBounds();
             boolean overScene = mouseX >= bounds.x() && mouseX < width && mouseY >= 0 && mouseY < height;
@@ -184,6 +194,28 @@ public final class DarkIridiumMainMenu extends Screen {
         fadeWidgets(alpha);
         super.render(graphics, mouseX, mouseY, delta);
         renderFooter(graphics, mouseX, mouseY, alpha);
+        renderChristmasToggle(graphics, mouseX, mouseY, alpha);
+        com.example.darkiridium.client.visual.MerryChristmas.drawMainMenuOverlay(graphics, width, height, alpha);
+    }
+
+    private void renderChristmasToggle(GuiGraphics graphics, int mouseX, int mouseY, float alpha) {
+        boolean active = com.example.darkiridium.client.visual.MerryChristmas.isActive();
+        Component label = IridiumUi.tr("darkiridium.christmas.menu_chip");
+        float size = height >= 300 ? .75f : .66f;
+        float textW = IridiumUi.bounds(label, MENU_BODY).width() * size;
+        int rightMargin = layout.showScene() ? layout.left() : 12;
+        xmasWidth = Math.round(textW + 16);
+        xmasHeight = height >= 300 ? 16 : 13;
+        xmasX = width - rightMargin - xmasWidth;
+        xmasY = Math.max(8, layout.top());
+        xmasHovered = inside(mouseX, mouseY, xmasX, xmasY, xmasWidth, xmasHeight);
+        int bg = active ? IridiumUi.blend(MainMenuStyle.SURFACE, 0xFFF5C76B, .22f)
+                : xmasHovered ? MainMenuStyle.RAISED : MainMenuStyle.SURFACE;
+        int border = active ? 0xFFF5C76B : xmasHovered ? MainMenuStyle.CONTROL_BORDER : MainMenuStyle.DIVIDER;
+        IridiumUi.surface(graphics, xmasX, xmasY, xmasWidth, xmasHeight, IridiumUi.opacity(bg, alpha * .92f));
+        IridiumUi.outline(graphics, xmasX, xmasY, xmasWidth, xmasHeight, IridiumUi.opacity(border, alpha));
+        int ink = active ? 0xFFF5C76B : xmasHovered ? MainMenuStyle.TEXT : MainMenuStyle.SECONDARY;
+        IridiumUi.label(graphics, label, xmasX + 8, xmasY + (xmasHeight - 7) / 2f, size, IridiumUi.opacity(ink, alpha), MENU_BODY);
     }
 
     private CrystalScene.SceneBounds sceneBounds() {

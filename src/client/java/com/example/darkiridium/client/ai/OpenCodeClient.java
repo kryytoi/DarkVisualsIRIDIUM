@@ -171,7 +171,7 @@ public final class OpenCodeClient {
             builder.environment().put("OPENCODE_DISABLE_PROJECT_CONFIG", "1");
             builder.environment().put("OPENCODE_DISABLE_AUTOUPDATE", "1");
             process = builder.start();
-            if (!process.waitFor(8, TimeUnit.SECONDS)) {
+            if (!process.waitFor(20, TimeUnit.SECONDS)) {
                 terminate(process);
                 return cached == null ? List.of() : cached;
             }
@@ -215,7 +215,7 @@ public final class OpenCodeClient {
             process = builder.start();
             active = process;
             Process running = process;
-            CompletableFuture.delayedExecutor(35, TimeUnit.SECONDS).execute(() -> { if (running.isAlive()) terminate(running); });
+            CompletableFuture.delayedExecutor(20, TimeUnit.SECONDS).execute(() -> { if (running.isAlive()) terminate(running); });
             try (var stdin = process.getOutputStream()) { stdin.write(prompt.getBytes(StandardCharsets.UTF_8)); }
 
             var reply = new StringBuilder();
@@ -236,7 +236,7 @@ public final class OpenCodeClient {
                     }
                     String type = member(event, "type");
                     if (type.equals("step_start")) {
-                        if (++stepStarts >= 3 && reply.isEmpty()) {
+                        if (++stepStarts >= 2 && reply.isEmpty()) {
                             diagnostic = "Provider timed out retrying";
                             terminate(process);
                             break;

@@ -19,6 +19,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -118,28 +119,19 @@ final class IridiumAiPanel {
             lastLimit = value;
         })).whenComplete((result, failure) -> mc.execute(() -> {
             busy = false;
-            if (failure != null) {
-                add(false, IridiumUi.tr("darkiridium.ai.error").getString());
-                updateUndoButton();
-                return;
-            }
-            if (result.error() != null) {
-                if (result.limit() != null) lastLimit = result.limit();
-                add(false, result.error());
-                updateUndoButton();
-                return;
-            }
-            if (result.limit() != null) {
-                lastLimit = result.limit();
-                add(false, result.limit().message() == null || result.limit().message().isBlank()
-                        ? IridiumUi.tr("darkiridium.ai.rate_unknown").getString()
-                        : result.limit().message());
-                updateUndoButton();
-                return;
-            }
-            lastLimit = null;
+            boolean openCodeFailed = failure != null || result.error() != null || result.limit() != null;
             VisualActions.Snapshot before = VisualActions.Snapshot.capture();
-            var answer = VisualActions.apply(result.text());
+            VisualActions.Answer answer;
+            if (openCodeFailed) {
+                if (result != null && result.limit() != null) lastLimit = result.limit();
+                answer = VisualActions.fallback(input);
+                if (answer.outcomes().isEmpty() && result != null && result.error() != null) {
+                    answer = new VisualActions.Answer(answer.text() + "\n(" + result.error() + ")", List.of());
+                }
+            } else {
+                lastLimit = null;
+                answer = VisualActions.apply(result.text());
+            }
             if (!answer.outcomes().isEmpty() && answer.outcomes().stream().anyMatch(s -> s.startsWith("✓"))) {
                 undoSnapshot = before;
             }

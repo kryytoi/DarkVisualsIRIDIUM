@@ -15,11 +15,15 @@ import static com.example.darkiridium.client.render.SceneMesh.*;
 public final class Wardrobe extends BaseFeature {
     public enum Shape {
         BAND, ANTENNA, VISOR, MONO, CROWN, CAP, EARS, HORNS, HALO, PACK, WINGS, SCARF,
-        SANTA, GIFT, ANTLERS, TOP, TREE, STAR
+        SANTA, GIFT, ANTLERS, TOP, TREE, STAR,
+        BERET, MASK, FLOWER, EARPHONES, JETPACK, PANEL_WINGS, TAIL, SWORD, LANTERN, BEANIE, WREATH, CANDLE
     }
     public record Item(String id, Shape shape, int rgb, boolean seasonal, int variation) {
         public String label() { return "darkiridium.wardrobe.item." + id; }
-        public boolean body() { return switch (shape) { case PACK, WINGS, SCARF, GIFT -> true; default -> false; }; }
+        public boolean body() { return switch (shape) {
+            case PACK, WINGS, SCARF, GIFT, JETPACK, PANEL_WINGS, TAIL, SWORD, LANTERN -> true;
+            default -> false;
+        }; }
     }
 
     public static final List<Item> CATALOG = List.of(
@@ -52,7 +56,57 @@ public final class Wardrobe extends BaseFeature {
             new Item("star", Shape.STAR, CREAM, true, 26),
             new Item("winter-scarf", Shape.SCARF, BLUE, true, 27),
             new Item("snowflake", Shape.BAND, BLUE, true, 28),
-            new Item("festive-halo", Shape.HALO, SAGE, true, 29)
+            new Item("festive-halo", Shape.HALO, SAGE, true, 29),
+            new Item("beret-rose", Shape.BERET, 0xA94C63, false, 30),
+            new Item("beret-ink", Shape.BERET, INK, false, 31),
+            new Item("beret-mint", Shape.BERET, SAGE, false, 32),
+            new Item("beret-sand", Shape.BERET, 0xD6B970, false, 33),
+            new Item("beret-slate", Shape.BERET, 0x7E6F92, false, 34),
+            new Item("mask-onyx", Shape.MASK, 0x282136, false, 35),
+            new Item("mask-ember", Shape.MASK, ORANGE, false, 36),
+            new Item("mask-frost", Shape.MASK, 0xA8D9EC, false, 37),
+            new Item("mask-violet", Shape.MASK, 0xB397F5, false, 38),
+            new Item("mask-sage", Shape.MASK, SAGE, false, 39),
+            new Item("bloom-violet", Shape.FLOWER, 0xB397F5, false, 40),
+            new Item("bloom-rose", Shape.FLOWER, 0xA94C63, false, 41),
+            new Item("bloom-gold", Shape.FLOWER, 0xD6B970, false, 42),
+            new Item("bloom-ice", Shape.FLOWER, 0xA8D9EC, false, 43),
+            new Item("bloom-sage", Shape.FLOWER, SAGE, false, 44),
+            new Item("bloom-cream", Shape.FLOWER, PAPER, false, 45),
+            new Item("phones-ink", Shape.EARPHONES, INK, false, 46),
+            new Item("phones-violet", Shape.EARPHONES, 0xB397F5, false, 47),
+            new Item("phones-steel", Shape.EARPHONES, GRAY, false, 48),
+            new Item("phones-ember", Shape.EARPHONES, ORANGE, false, 49),
+            new Item("jet-ember", Shape.JETPACK, ORANGE, false, 50),
+            new Item("jet-violet", Shape.JETPACK, 0xB397F5, false, 51),
+            new Item("jet-ice", Shape.JETPACK, 0xA8D9EC, false, 52),
+            new Item("jet-gold", Shape.JETPACK, 0xD6B970, false, 53),
+            new Item("panel-night", Shape.PANEL_WINGS, INK, false, 54),
+            new Item("panel-violet", Shape.PANEL_WINGS, 0xB397F5, false, 55),
+            new Item("panel-emerald", Shape.PANEL_WINGS, 0x52775C, false, 56),
+            new Item("panel-frost", Shape.PANEL_WINGS, 0xA8D9EC, false, 57),
+            new Item("panel-gold", Shape.PANEL_WINGS, 0xD6B970, false, 58),
+            new Item("tail-fox", Shape.TAIL, ORANGE, false, 59),
+            new Item("tail-wolf", Shape.TAIL, 0x7E6F92, false, 60),
+            new Item("tail-ember", Shape.TAIL, 0xA94C63, false, 61),
+            new Item("tail-violet", Shape.TAIL, 0xB397F5, false, 62),
+            new Item("blade-night", Shape.SWORD, 0x282136, false, 63),
+            new Item("blade-gold", Shape.SWORD, 0xD6B970, false, 64),
+            new Item("blade-frost", Shape.SWORD, 0xA8D9EC, false, 65),
+            new Item("blade-ember", Shape.SWORD, ORANGE, false, 66),
+            new Item("lantern-amber", Shape.LANTERN, 0xD6B970, false, 67),
+            new Item("lantern-violet", Shape.LANTERN, 0xB397F5, false, 68),
+            new Item("lantern-sage", Shape.LANTERN, SAGE, false, 69),
+            new Item("beanie-frost", Shape.BEANIE, 0xA8D9EC, true, 70),
+            new Item("beanie-rose", Shape.BEANIE, 0xA94C63, true, 71),
+            new Item("beanie-pine", Shape.BEANIE, 0x52775C, true, 72),
+            new Item("wreath-holly", Shape.WREATH, 0x52775C, true, 73),
+            new Item("wreath-ivory", Shape.WREATH, PAPER, true, 74),
+            new Item("wreath-gold", Shape.WREATH, 0xD6B970, true, 75),
+            new Item("candle-cream", Shape.CANDLE, PAPER, true, 76),
+            new Item("candle-violet", Shape.CANDLE, 0xB397F5, true, 77),
+            new Item("candle-amber", Shape.CANDLE, 0xD6B970, true, 78),
+            new Item("candle-ice", Shape.CANDLE, 0xA8D9EC, true, 79)
     );
     private static final Wardrobe INSTANCE = new Wardrobe();
     private static Item preview;

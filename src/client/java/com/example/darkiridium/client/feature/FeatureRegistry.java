@@ -56,8 +56,13 @@ public final class FeatureRegistry {
     private void restoreSettings(Map<String,Map<String,com.google.gson.JsonElement>> values,boolean resetMissing) {
         features.forEach((id,feature)->feature.settings().forEach(setting-> {
             var saved=values.get(id);
-            if(saved!=null && saved.containsKey(setting.id())) setting.set(saved.get(setting.id()));
-            else if(resetMissing) setting.reset();
+            try {
+                if(saved!=null && saved.containsKey(setting.id())) setting.set(saved.get(setting.id()));
+                else if(resetMissing) setting.reset();
+            } catch (RuntimeException failure) {
+                throw new IllegalArgumentException("Cannot restore "+id+"/"+setting.id()
+                        +" value="+setting.json()+" choices="+setting.choices(),failure);
+            }
         }));
     }
 }

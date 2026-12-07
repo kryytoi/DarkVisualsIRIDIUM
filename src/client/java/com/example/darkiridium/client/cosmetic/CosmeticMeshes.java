@@ -1,378 +1,544 @@
 package com.example.darkiridium.client.cosmetic;
 
-import com.example.darkiridium.client.render.SceneMesh;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import static com.example.darkiridium.client.render.SceneMesh.*;
 
-/** Models are authored in player model units, with separate opaque and glass surfaces. */
+/** Hand-built, stepped models in player model units. Transparent lenses stay separate. */
 public final class CosmeticMeshes {
     public record Model(List<Face> solid, List<Face> glass) {}
-    private static final Vec3 X = point(1, 0, 0), Y = UP, Z = point(0, 0, 1);
-    private static final int INK_COLOR = alpha(INK, 1), CREAM_COLOR = alpha(CREAM, 1);
-    private static final int TRIM = alpha(GRAY, 1);
+    private static final Vec3 X = point(1,0,0), Y = UP, Z = point(0,0,1);
+    private static final int DARK = alpha(0x1c1826,1), EDGE = alpha(0x443954,1);
+    private static final int SILVER = alpha(0xb9aec9,1), VIOLET = alpha(0xb397f5,1);
+    private static final int WHITE = alpha(0xf2eefa,1), GOLD = alpha(0xd6b970,1);
+    private static final int ICE = alpha(0xa8d9ec,1), GREEN = alpha(0x52775c,1);
+    private static final int RED = alpha(0xa94c63,1);
+    private static final int ORANGE = alpha(0xd97757,1);
 
     private CosmeticMeshes() {}
 
     public static Model item(Wardrobe.Item item) {
-        var body = new Builder();
+        var b = new Builder();
         var glass = new Builder();
-        int color = alpha(item.rgb(), 1);
-        int trim = item.seasonal() ? CREAM_COLOR : TRIM;
+        int color = alpha(item.rgb(),1);
+        int trim = item.seasonal() ? WHITE : SILVER;
         boolean alternate = item.variation() % 2 != 0;
         switch (item.shape()) {
             case BAND -> {
-                loop(body, point(0,-7.1,0), X.scale(5.2), Z.scale(5.1), .29, color);
-                for (int i = -1; i <= 1; i++) {
-                    Vec3 jewel = point(i*2.6,-7.15,-5.23 + Math.abs(i)*.57);
-                    if (item.seasonal()) snowflake(body, jewel, i == 0 ? .9 : .59, trim);
-                    else body.oval(jewel, i == 0 ? .64 : .35, i == 0 ? .49 : .25, .24, 10, trim);
+                b.frame(point(0,-7.15,0),X.scale(4.5),Z.scale(4.5),.24,color);
+                for (int i=-1;i<=1;i++) {
+                    Vec3 p=point(i*2.6,-7.2,-4.83);
+                    if (item.seasonal()) snowflake(b,p,i==0?.82:.5,trim);
+                    else gem(b,p,i==0?.67:.35,i==0?.77:.42,.27,alternate?GOLD:VIOLET);
                 }
+                b.box(point(0,-7.2,4.65),.62,.36,.22,trim);
             }
             case ANTENNA -> {
-                double s = alternate ? 1 : -1;
-                body.oval(point(s*.85,-8.4,0), 1.65,.58,1.55,16,INK_COLOR);
-                taper(body,color, .34,.29,.19,.11, point(s*.8,-8.5,0),point(s*1.15,-10,0),
-                        point(s*1.75,-11.65,.18),point(s*2.25,-12.65,.34));
-                body.oval(point(s*2.25,-12.7,.34), .66,.69,.65,14,trim);
-                loop(body, point(s*2.25,-12.7,.34), X.scale(.81), Z.scale(.81), .095, color);
+                double s=alternate?1:-1;
+                b.box(point(s*1.2,-8.3,0),1.4,.3,1.35,DARK);
+                b.beam(point(s*1.2,-8.5,0),point(s*1.2,-10.4,0),.18,.18,SILVER);
+                b.beam(point(s*1.2,-10.4,0),point(s*2.2,-11.4,0),.18,.18,color);
+                b.box(point(s*2.2,-11.8,0),.57,.57,.57,color);
+                b.box(point(s*2.2,-11.8,-.59),.28,.28,.07,VIOLET);
+                b.frame(point(s*2.2,-11.8,0),X.scale(.8),Z.scale(.8),.09,trim);
             }
-            case VISOR -> eyewear(body, glass, color, alternate ? .6 : .46, true);
+            case VISOR -> eyewear(b,glass,color,alternate?.48:.35,true);
             case MONO -> {
-                Vec3 center = point(2,-4.15,-4.77);
-                loop(body, center,X.scale(1.48),Y.scale(1.4),.19,color);
-                if (alternate) loop(body,center.add(0,0,-.34),X.scale(1.29),Y.scale(1.23),.092,trim);
-                glass.oval(center, 1.33,1.26,.19,18,alpha(item.rgb(),.42));
-                taper(body,trim,.12, .105, .08, .052, center.add(1.25,.56,0),point(3.75,-2.9,-4.62),
-                        point(3.9,-1.85,-4.49),point(3.66,-.98,-4.35));
-            }
-            case CROWN -> {
-                loop(body,point(0,-8.46,0),X.scale(4.42),Z.scale(4.27),.34,color);
-                for (int i = 0; i < 7; i++) {
-                    double a = TAU*i/7 - Math.PI/2;
-                    Vec3 foot = polar(4.35,a).add(0,-8.57,0);
-                    Vec3 tip = polar(4.74,a).add(0,-10.26-(i==0?.95:.24*Math.cos(i)),0);
-                    leaf(body,foot,tip,Math.abs(i)==0?.65:.51,.28,color,trim);
-                    if (i==0 || alternate) body.oval(tip, .27,.3,.25,10,trim);
+                Vec3 c=point(2,-4.2,-4.9);
+                b.frame(c,X.scale(1.45),Y.scale(1.35),.18,color);
+                glass.box(c,1.27,1.17,.1,alpha(item.rgb(),.35));
+                b.box(c.add(1.68,0,.1),.3,.46,.3,trim);
+                for(int i=0;i<5;i++) b.frame(point(3.7,-3+i*.58,-4.6),X.scale(.19),Y.scale(.26),.06,i%2==0?trim:color);
+                if(alternate) for(int i=-1;i<=1;i++) {
+                    b.box(c.add(i*.9,-1.57,0),.19,.27,.18,trim);
+                    b.box(c.add(i*.9,1.57,0),.19,.27,.18,trim);
                 }
             }
-            case CAP -> cap(body, color, trim, false);
-            case EARS -> {
-                for (int s : new int[]{-1,1}) {
-                    Vec3 base = point(s*2.86,-8.08,-1.15), tip = point(s*4.04,-11.36,-1.6);
-                    leaf(body,base,tip,1.14,.64,color,INK_COLOR);
-                    leaf(body,base.add(0,-.4,-.51),tip.add(-s*.14,.37,-.37),.69,.24,trim,color);
-                }
-            }
-            case HORNS, ANTLERS -> horns(body, color, trim, item.shape() == Wardrobe.Shape.ANTLERS);
+            case CROWN -> crown(b,color,alternate?GOLD:VIOLET);
+            case CAP -> cap(b,color,trim,false);
+            case EARS -> ears(b,color,trim);
+            case HORNS, ANTLERS -> horns(b,color,trim,item.shape()==Wardrobe.Shape.ANTLERS);
             case HALO -> {
-                Vec3 center = point(0,-12.05,0);
-                loop(body,center,point(4.28,.35,0),point(0,.45,4.15),.19,color);
-                loop(body,center.add(0,.28,0),X.scale(3.92),Z.scale(3.84),.065,trim);
-                for (int i = 0; i < 3; i++) {
-                    Vec3 stone = center.add(polar(4.32,-Math.PI/2 + i*TAU/3));
-                    body.oval(stone, .31,.24,.31,10,trim);
-                }
+                Vec3 c=point(0,-11.5,0);
+                b.frame(c,X.scale(4.35),Z.scale(4.35),.19,color);
+                for(int s:new int[]{-1,1}) for(int q:new int[]{-1,1})
+                    gem(b,c.add(s*4.35,0,q*4.35),.37,.44,.37,item.seasonal()?RED:VIOLET);
+                b.frame(c.add(0,.36,0),X.scale(3.82),Z.scale(3.82),.075,trim);
             }
-            case PACK, GIFT -> pack(body,color,trim,item.shape() == Wardrobe.Shape.GIFT,item.id().equals("cell"));
-            case WINGS -> wings(body, color, trim, item.id().equals("wings-moth") ? 1 : 0);
-            case SCARF -> {
-                loop(body,point(0,.39,0),X.scale(4.45),Z.scale(2.58),.58,color);
-                loop(body,point(0,.98,0),X.scale(4.28),Z.scale(2.44),.21,trim);
-                leaf(body,point(2,.6,-2.43),point(2.5,5.38,-3.61),.87,.26,color,trim);
-                leaf(body,point(1.58,.66,-2.37),point(.91,3.88,-3.2),.78,.21,color,trim);
-                for (int i = -1; i<=1; i++) body.cord(List.of(point(2.42+i*.23,4.78,-3.39),
-                        point(2.55+i*.23,5.64,-3.63)),.052,trim);
-            }
+            case PACK, GIFT -> pack(b,color,trim,item.shape()==Wardrobe.Shape.GIFT,item.id().equals("cell"));
+            case WINGS -> wings(b,color,trim,item.id().equals("wings-moth")?1:0);
+            case SCARF -> scarf(b,color,trim);
             case SANTA -> {
-                loop(body,point(0,-8.53,0),X.scale(4.35),Z.scale(4.31),.63,trim);
-                taper(body,color,3.86,3.38,2.47,1.54,.79,.38, point(0,-8.72,0),point(.06,-9.86,0),
-                        point(.45,-11.35,.02),point(1.16,-12.67,-.04),point(2.29,-13.26,-.12),point(3.53,-12.91,-.29));
-                body.oval(point(3.62,-12.64,-.34), .85,.86,.83,16,trim);
+                b.frame(point(0,-8.5,0),X.scale(4.4),Z.scale(4.4),.6,WHITE);
+                for(int i=0;i<5;i++) b.box(point(i*.35,-9.1-i*.8,0),3.8-i*.65,.42,3.8-i*.65,color);
+                b.beam(point(1.4,-12.3,0),point(3,-12.3,0),.48,.48,color);
+                b.box(point(3.3,-11.9,0),.72,.72,.72,WHITE);
             }
             case TOP -> {
-                body.oval(point(0,-8.56,0), 5.54,.35,5.46,24,color);
-                taper(body,color,3.33,3.46,3.69,3.48, .07,point(0,-8.6,0),point(0,-9.18,0),
-                        point(0,-12.15,0),point(0,-12.39,0),point(0,-12.48,0));
-                loop(body,point(0,-9.36,0),X.scale(3.46),Z.scale(3.46),.23,trim);
+                b.box(point(0,-8.6,0),5.5,.25,5.5,color);
+                b.box(point(0,-10.35,0),3.6,1.55,3.6,color);
+                b.frame(point(0,-9.2,0),X.scale(3.65),Z.scale(3.65),.27,trim);
+                gem(b,point(0,-9.3,-3.94),.52,.55,.13,VIOLET);
             }
             case TREE -> {
-                body.oval(point(0,-8.5,0), 1,.45,1,14,INK_COLOR);
-                for (int layer = 0; layer < 3; layer++) {
-                    double y = -8.82 - layer*1.32;
-                    taper(body,alpha(mix(item.rgb(),INK, .16-layer*.06),1), 3.35-layer*.87, 3.12-layer*.84, .19,
-                            point(0,y,0),point(0,y-.34,0),point(0,y-2.65,0));
-                    for (int j=0;j<4;j++) {
-                        Vec3 p = polar(2.46-layer*.64,j*TAU/4+layer*.53).add(0,y-.54,0);
-                        body.oval(p,.22,.23,.22,8,j==0 ? trim : alpha(ORANGE,1));
-                    }
+                b.box(point(0,-8.55,0),.6,.5,.6,alpha(0x655044,1));
+                for(int layer=0;layer<4;layer++) {
+                    double r=3.35-layer*.72, y=-9-layer*1.12;
+                    b.box(point(0,y,0),r,.43,r,alpha(mix(item.rgb(),0x1c1826,.08+layer*.025),1));
+                    b.box(point(0,y-.48,0),r*.75,.16,r*.75,WHITE);
+                    for(int s:new int[]{-1,1}) b.box(point(s*r*.65,y,-r-.05),.19,.24,.18,layer%2==0?RED:GOLD);
                 }
-                star(body, point(0,-14,0), .94, .32, trim, alpha(ORANGE,1));
+                star(b,point(0,-13.9,0),.85,.23,GOLD,WHITE);
             }
             case STAR -> {
-                loop(body,point(0,-8.5,0),X.scale(4.39),Z.scale(4.29),.16,INK_COLOR);
-                body.cord(List.of(point(0,-8.65,-.25),point(0,-10,-.25)),.19,trim);
-                star(body,point(0,-11.12,-.27),2.75,.68,color,trim);
+                b.frame(point(0,-8.5,0),X.scale(4.4),Z.scale(4.4),.17,DARK);
+                b.box(point(0,-9.4,0),.16,.9,.16,trim);
+                star(b,point(0,-11.15,0),2.2,.32,color,GOLD);
             }
+            case BERET -> beret(b,color,trim,alternate);
+            case MASK -> mask(b,color,trim,alternate);
+            case FLOWER -> flower(b,color,trim,alternate);
+            case EARPHONES -> earphones(b,color,trim,alternate);
+            case JETPACK -> jetpack(b,color,trim,alternate);
+            case PANEL_WINGS -> panelWings(b,color,trim,item.variation()%3);
+            case TAIL -> tail(b,color,trim,alternate);
+            case SWORD -> sword(b,color,trim,alternate);
+            case LANTERN -> lantern(b,color,trim,alternate);
+            case BEANIE -> beanie(b,color,trim,item.seasonal());
+            case WREATH -> wreath(b,color,trim);
+            case CANDLE -> candle(b,color,trim,alternate);
         }
-        return new Model(body.bake(), glass.bake());
+        return new Model(b.bake(),glass.bake());
+    }
+
+    private static void beret(Builder b,int color,int trim,boolean tilted) {
+        double lean=tilted?.45:-.35;
+        b.box(point(0,-8.3,0),4.2,.55,4.2,color);
+        b.box(point(lean,-8.75,0),3.6,.5,3.6,color);
+        b.box(point(lean*1.8,-9.15,0),2.7,.38,2.7,color);
+        b.frame(point(0,-8.05,0),X.scale(4.3),Z.scale(4.3),.16,trim);
+        b.box(point(lean*2,-9.4,0),.24,.32,.24,trim);
+        b.box(point(0,-8.6,-4.24),1.15,.42,.12,trim);
+    }
+
+    private static void mask(Builder b,int color,int trim,boolean fanged) {
+        b.box(point(0,-4.2,-4.95),2.35,1.75,.42,color);
+        b.box(point(0,-4.2,-5.3),2.05,1.35,.12,trim);
+        for(int s:new int[]{-1,1}) {
+            b.box(point(s*.93,-3.85,-5.38),.62,.5,.06,DARK);
+            b.box(point(s*.93,-3.85,-5.42),.25,.2,.03,VIOLET);
+            b.box(point(s*.93,-4.9,-5.38),.58,.16,.06,DARK);
+            b.box(point(s*2.32,-4.2,-4.4),.14,.95,.75,DARK);
+            b.box(point(s*2.45,-4.2,-3.1),.18,.3,.55,trim);
+        }
+        b.box(point(0,-4.15,-5.37),.22,.9,.07,DARK);
+        if(fanged) for(int s:new int[]{-1,1}) b.box(point(s*.62,-5.42,-5.34),.18,.36,.05,WHITE);
+    }
+
+    private static void flower(Builder b,int color,int trim,boolean alternate) {
+        for(int i=0;i<(alternate?6:5);i++) {
+            double a=i*TAU/(alternate?6:5);
+            Vec3 center=point(Math.cos(a)*2.6,-9.1+Math.sin(a*.7)*.2,Math.sin(a)*2.6);
+            b.box(center,.92,.34,.92,i%2==0?color:trim);
+            b.box(center.add(Math.cos(a)*.7,.05,Math.sin(a)*.7),.52,.22,.52,color);
+        }
+        b.box(point(0,-9.05,0),.62,.4,.62,GOLD);
+        b.frame(point(0,-8.45,0),X.scale(3.4),Z.scale(3.4),.12,DARK);
+    }
+
+    private static void earphones(Builder b,int color,int trim,boolean alternate) {
+        b.frame(point(0,-8.6,0),X.scale(3.9),Z.scale(3.9),.2,color);
+        b.box(point(0,-9.4,0),3.1,.35,2.4,color);
+        for(int s:new int[]{-1,1}) {
+            b.box(point(s*4.05,-4.9,0),.95,1.35,1.35,color);
+            b.box(point(s*3.65,-4.9,0),.32,1.05,1.05,trim);
+            b.box(point(s*4.15,-3.35,0),.35,.35,.35,alternate?VIOLET:GOLD);
+        }
+    }
+
+    private static void jetpack(Builder b,int color,int trim,boolean alternate) {
+        for(int s:new int[]{-1,1}) {
+            b.box(point(s*1.45,4.9,4.55),1.05,2.6,1.05,color);
+            b.box(point(s*1.45,7.45,4.55),.8,.35,.8,trim);
+            b.box(point(s*1.45,2.15,4.55),.55,.35,.55,DARK);
+            b.box(point(s*1.45,1.75,4.55),.42,.28,.42,alternate?VIOLET:ORANGE);
+            b.box(point(s*1.45,4.4,3.5),.3,.5,.3,trim);
+        }
+        b.box(point(0,4.8,4.2),1.1,1.6,.55,DARK);
+        b.box(point(0,4.8,4.52),.5,.9,.12,VIOLET);
+        for(int s:new int[]{-1,1}) b.box(point(s*2.25,5.6,4.0),.35,1.9,.35,trim);
+    }
+
+    private static void panelWings(Builder b,int color,int trim,int style) {
+        for(int s:new int[]{-1,1}) {
+            b.box(point(s*1.35,3.0,3.2),.55,.7,.5,DARK);
+            for(int i=0;i<5;i++) {
+                double x=3.1+i*1.72, top=1.6-i*.55, bottom=8.6-i*.85;
+                if(style==1) bottom=6.8+Math.sin(i*.9)*1.4;
+                if(style==2) top=2.6-i*.35;
+                b.box(point(s*x,(top+bottom)*.5,4.3+i*.11),.86,(bottom-top)*.5,.16,i%3==0?trim:color);
+                b.box(point(s*x,top+.3,4.15+i*.11),.5,.16,.09,trim);
+                if(i%2==0) b.box(point(s*(x-.45),(top+bottom)*.5,4.12+i*.11),.12,.5,.08,DARK);
+            }
+            b.beam(point(s*1.5,3.3,3.3),point(s*10.2,7.2,5.3),.22,.22,trim);
+        }
+    }
+
+    private static void tail(Builder b,int color,int trim,boolean alternate) {
+        Vec3[] path={point(.9,3.4,3.3),point(1.6,2.3,5.1),point(2.6,.4,6.6),point(3.9,-1.9,7.2),point(5.6,-3.6,6.4)};
+        double[] widths={.62,.55,.44,.32,.2};
+        for(int i=0;i<path.length-1;i++) b.beam(path[i],path[i+1],widths[i]*2,widths[i]*2,i==path.length-2?trim:color);
+        Vec3 tip=alternate?point(6.7,-3.2,5.6):point(6.5,-4.8,6.0);
+        b.beam(path[4],tip,.28,.28,trim);
+        b.box(point(.9,3.5,3.2),.75,.6,.55,DARK);
+        for(int i=1;i<path.length;i++) b.box(path[i],widths[i]+.06,.16,widths[i]+.06,i%2==0?trim:color);
+    }
+
+    private static void sword(Builder b,int color,int trim,boolean alternate) {
+        Vec3 low=point(-4.9,8.2,4.35), guard=point(4.6,-2.4,4.35), grip=point(7.2,-5.2,4.35);
+        b.beam(low,guard,.52,.3,color);
+        b.beam(low,guard,.24,.32,trim);
+        b.beam(guard,grip,.26,.26,alternate?GOLD:trim);
+        b.beam(guard.add(-.75,-.75,0),guard.add(.75,.75,0),.16,.5,alternate?VIOLET:GOLD);
+        for(int i=0;i<4;i++) b.box(guard.lerp(grip,.18+i*.2),.3,.13,.3,DARK);
+        b.beam(low,low.add(.55,-.55,0),.55,.32,GOLD);
+    }
+
+    private static void lantern(Builder b,int color,int trim,boolean alternate) {
+        Vec3 c=point(-3.5,3.2,4.2);
+        b.beam(point(-1.2,6.4,3.6),c.add(0,1.3,0),.16,.16,DARK);
+        b.box(c.add(0,1.15,0),.42,.18,.42,trim);
+        b.box(c,.78,.95,.78,color);
+        b.box(c.add(0,0,-.8),.6,.72,.06,alternate?VIOLET:GOLD);
+        b.box(c.add(0,0,.8),.6,.72,.06,alternate?VIOLET:GOLD);
+        b.box(c.add(.8,0,0),.06,.72,.6,alternate?GOLD:VIOLET);
+        b.box(c.add(0,-1.1,0),.55,.2,.55,DARK);
+        b.box(c.add(0,-1.35,0),.4,.18,.4,trim);
+    }
+
+    private static void beanie(Builder b,int color,int trim,boolean pom) {
+        b.box(point(0,-8.5,0),4.3,.55,4.3,trim);
+        b.box(point(0,-9.2,0),4.0,.9,4.0,color);
+        b.box(point(0,-10.15,0),3.35,.9,3.35,color);
+        b.box(point(0,-10.95,0),2.35,.75,2.35,color);
+        b.box(point(0,-11.5,0),1.15,.4,1.15,color);
+        for(int i=-1;i<=1;i++) b.box(point(i*2.2,-8.5,-4.35),.55,.7,.12,i%2==0?WHITE:color);
+        if(pom) b.box(point(0,-12.0,0),.72,.55,.72,WHITE);
+        b.box(point(0,-8.05,-4.3),1.6,.16,.12,trim);
+    }
+
+    private static void wreath(Builder b,int color,int trim) {
+        b.frame(point(0,-7.6,0),X.scale(4.4),Z.scale(4.4),.3,color);
+        for(int i=0;i<12;i++) {
+            double a=i*TAU/12;
+            Vec3 p=point(Math.cos(a)*4.4,-7.6,Math.sin(a)*4.4);
+            b.box(p,.5,.32,.5,i%3==0?trim:color);
+            if(i%3==1) b.box(p.add(0,.22,.15),.18,.18,.18,i%6==1?RED:GOLD);
+        }
+        b.box(point(0,-7.6,-4.55),.9,.7,.3,RED);
+        b.box(point(0,-7.6,-4.72),.4,.3,.06,WHITE);
+    }
+
+    private static void candle(Builder b,int color,int trim,boolean alternate) {
+        b.box(point(0,-9.0,0),.85,.28,.85,trim);
+        b.box(point(0,-10.4,0),.6,1.4,.6,color);
+        b.box(point(0,-11.25,0),.42,.4,.42,alternate?VIOLET:WHITE);
+        star(b,point(0,-11.8,0),.55,.12,GOLD,WHITE);
+        for(int s:new int[]{-1,1}) b.box(point(s*.75,-10.2,.1),.16,.35,.16,GOLD);
     }
 
     public static Model glasses() {
-        var frame = new Builder();
-        var glass = new Builder();
-        eyewear(frame,glass,alpha(ORANGE,1),.26,false);
-        return new Model(frame.bake(),glass.bake());
+        var b=new Builder(); var glass=new Builder();
+        eyewear(b,glass,VIOLET,.28,false);
+        return new Model(b.bake(),glass.bake());
     }
 
-    private static void eyewear(Builder frame, Builder glass, int color, double opacity, boolean visor) {
-        double rx = visor ? 2.09 : 1.69, ry = visor ? 1.29 : 1.15;
-        for (int s : new int[]{-1,1}) {
-            Vec3 center = point(s*2.02,-4.29,-4.94);
-            loop(frame,center,point(rx,0,s*.21),Y.scale(ry),visor ? .23 : .14,color);
-            glass.oval(center,rx*.93,ry*.92,.27,20,alpha(visor ? color : BLUE,opacity));
-            taper(frame,INK_COLOR,.17,.15,.12,.086,point(s*4.01,-4.51,-4.74),point(s*4.32,-4.55,-3.58),
-                    point(s*4.39,-4.5,1.85),point(s*4.26,-3.95,3.03));
+    private static void eyewear(Builder b,Builder glass,int color,double opacity,boolean visor) {
+        double rx=visor?1.92:1.65, ry=visor?1.24:1.04;
+        for(int s:new int[]{-1,1}) {
+            Vec3 c=point(s*2.05,-4.28,-5.02);
+            b.frame(c,X.scale(rx),Y.scale(ry),visor?.2:.13,color);
+            glass.box(c,rx-.16,ry-.16,.11,alpha(0x93bed8,opacity));
+            // A small bright pixel reads as a reflection, not an opaque lens.
+            glass.box(c.add(-.67,-.48,-.115),.39,.075,.015,alpha(0xf2eefa,.55));
+            b.beam(point(s*3.9,-4.28,-4.9),point(s*4.35,-4.28,-3.9),.14,.14,color);
+            b.beam(point(s*4.35,-4.28,-3.9),point(s*4.35,-4.28,2.9),.14,.14,DARK);
+            b.box(point(s*4.35,-4.28,-3.65),.21,.23,.32,SILVER);
         }
-        frame.cord(List.of(point(-.55,-4.28,-4.98),point(-.27,-4.59,-5.11),point(.27,-4.59,-5.11),
-                point(.55,-4.28,-4.98)),.14,color);
+        b.beam(point(-.44,-4.48,-5.02),point(.44,-4.48,-5.02),.12,.12,color);
     }
 
-    private static void cap(Builder b, int color, int trim, boolean conical) {
-        if (conical) {
-            taper(b,color,6.48,5.76,3.8,.8,.12,point(0,-8.1,0),point(0,-8.39,0),point(0,-9.36,0),
-                    point(0,-10.45,0),point(0,-10.63,0));
-            loop(b,point(0,-8.13,0),X.scale(6.44),Z.scale(6.44),.115,trim);
+    private static void crown(Builder b,int color,int jewel) {
+        b.frame(point(0,-8.45,0),X.scale(4.35),Z.scale(4.35),.38,color);
+        for(int s:new int[]{-1,1}) for(int i=-1;i<=1;i++) {
+            double h=i==0?1.35:.83;
+            b.box(point(i*3,-8.9-h*.5,s*4.35),.48,h*.5,.35,color);
+            b.box(point(s*4.35,-8.9-h*.5,i*3),.35,h*.5,.48,color);
+            gem(b,point(i*3,-9,s*4.75),.27,.36,.15,jewel);
+        }
+    }
+
+    private static void ears(Builder b,int color,int trim) {
+        for(int s:new int[]{-1,1}) for(int i=0;i<4;i++) {
+            Vec3 p=point(s*(2.65+i*.35),-8.35-i*.73,-1.05);
+            b.box(p,1.15-i*.24,.4,.63,color);
+            if(i<3) b.box(p.add(0,.04,-.65),.62-i*.17,.28,.055,trim);
+        }
+    }
+
+    private static void cap(Builder b,int color,int trim,boolean conical) {
+        if(conical) {
+            for(int i=0;i<5;i++) b.box(point(0,-8.25-i*.46,0),6.2-i*1.16,.24,6.2-i*1.16,color);
+            b.frame(point(0,-8.2,0),X.scale(6.25),Z.scale(6.25),.09,trim);
             return;
         }
-        taper(b,color,4.64,4.7,4.33,2.85,.29,point(0,-7.4,0),point(0,-8.14,0),point(0,-9.65,0),
-                point(0,-10.52,0),point(0,-10.88,0));
-        loop(b,point(0,-7.55,0),X.scale(4.63),Z.scale(4.62),.13,trim);
-        b.oval(point(0,-7.57,-4.42), 3.57,.31,2.96,24,color);
-        b.oval(point(0,-8.71,-4.38), .54,.35,.15,12,trim);
+        b.box(point(0,-8.3,0),4.45,.72,4.45,color);
+        b.box(point(0,-9.35,.25),3.75,.4,3.8,color);
+        b.box(point(0,-9.92,.5),2.8,.17,2.9,color);
+        b.box(point(0,-7.9,-5.5),3.6,.19,2.1,color);
+        b.box(point(0,-7.87,-7.5),2.7,.16,.3,trim);
+        b.box(point(0,-8.62,-4.49),.7,.45,.09,trim);
+        b.box(point(0,-8.62,-4.6),.24,.24,.025,VIOLET);
     }
 
-    private static void horns(Builder b, int color, int trim, boolean branches) {
-        for (int s : new int[]{-1,1}) {
-            Vec3 p = point(s*2.75,-8.12,0), shoulder = point(s*3.52,-10.25,.42),
-                    bend = point(s*4.48,-11.46,.61), tip = point(s*(branches?5.72:4.81),-13.44,branches?.68:-.24);
-            taper(b,color,.85,.71,.55,.31,.04,p,point(s*3.12,-9.19,.18),shoulder,bend,tip);
-            if (branches) {
-                taper(b,trim,.46,.28,.05,shoulder,point(s*2.96,-11.5,.55),point(s*2.83,-12.65,.2));
-                taper(b,color,.35,.19,.035,bend,point(s*5.69,-11.82,.68),point(s*6.43,-12.89,.38));
-            } else loop(b,point(s*3.05,-8.79,.15),X.scale(.75),Z.scale(.73),.1,trim);
+    private static void horns(Builder b,int color,int trim,boolean branches) {
+        for(int s:new int[]{-1,1}) {
+            Vec3[] path={point(s*2.8,-8.1,0),point(s*3.4,-9.6,.15),point(s*4.4,-10.8,.25),point(s*4.7,-12.5,0)};
+            segments(b,path,new double[]{.66,.48,.24},color);
+            b.box(path[0],.78,.2,.78,trim);
+            if(branches) {
+                b.beam(path[1],point(s*2.6,-11.5,.15),.22,.22,trim);
+                b.beam(path[2],point(s*6.1,-12.1,.25),.23,.23,color);
+            } else b.box(path[2],.29,.24,.3,VIOLET);
         }
     }
 
     private static void pack(Builder b,int color,int trim,boolean gift,boolean battery) {
-        Vec3 center = point(0,4.18,3.71);
-        b.oval(center,3.25,3.64,gift?2.56:2.26,24,color);
-        if (gift) {
-            loop(b,center,X.scale(3.29),Y.scale(3.71),.17,trim);
-            loop(b,center,Y.scale(3.72),Z.scale(2.59),.26,trim);
-            b.oval(center.add(0,-3.5,.75),.52,.35,.47,14,trim);
-            for (int s : new int[]{-1,1}) {
-                loop(b,center.add(s*.86,-3.56,.85),point(1.06,-s*.42,0),Z.scale(.59),.18,trim);
-            }
+        Vec3 c=point(0,4.4,4.2);
+        b.box(c,3.3,3.55,1.85,color);
+        b.box(c.add(0,-3.65,0),2.8,.18,1.55,trim);
+        for(int s:new int[]{-1,1}) b.box(point(s*2.6,4.5,2.2),.35,3.5,.2,DARK);
+        if(gift) {
+            b.box(c.add(0,0,1.9),.38,3.55,.12,trim);
+            b.box(c.add(0,0,1.91),3.32,.38,.13,trim);
+            b.box(c.add(0,-3.62,0),.38,.11,1.88,trim);
+            for(int s:new int[]{-1,1}) b.frame(c.add(s*.86,-4.1,0),X.scale(.68),Z.scale(.6),.18,trim);
         } else {
-            b.oval(center.add(0,.37,1.64),2.35,1.58,.78,18,battery?INK_COLOR:trim);
-            loop(b,center.add(0,.38,2.27),X.scale(1.82),Y.scale(.89),.106,battery?trim:color);
-            if (battery) b.oval(center.add(0,.36,2.38),.66,.81,.17,14,alpha(SAGE,1));
-            else b.oval(center.add(0,-3.07,.05),1.16,.46,.82,12,trim);
+            b.box(c.add(0,.9,2.05),2.55,1.56,.47,battery?DARK:trim);
+            b.box(c.add(0,.9,2.55),2.18,1.15,.06,battery?GREEN:color);
+            for(int s:new int[]{-1,1}) b.box(c.add(s*2,-1.9,1.96),.29,.55,.15,GOLD);
+            b.frame(c.add(0,-3.95,0),X.scale(1.05),Y.scale(.6),.14,DARK);
+            if(battery) for(int i=0;i<3;i++) b.box(c.add(-1.2+i*1.2,.9,2.64),.32,.65,.04,VIOLET);
         }
     }
 
+    private static void scarf(Builder b,int color,int trim) {
+        b.frame(point(0,.6,0),X.scale(4.5),Z.scale(2.6),.55,color);
+        b.box(point(2,2.9,-2.8),.85,2.25,.3,color);
+        b.box(point(.35,2,-2.8),.6,1.4,.3,color);
+        for(int i=0;i<3;i++) b.box(point(2,1.6+i*1.2,-3.12),.86,.18,.04,trim);
+        for(int i=-1;i<=1;i++) b.box(point(2+i*.57,5.4,-2.8),.14,.35,.28,trim);
+    }
+
     private static void wings(Builder b,int color,int trim,int kind) {
-        for (int s : new int[]{-1,1}) {
-            Vec3 root = point(s*1.3,2.8,2.9);
-            if (kind == 0 || kind == 3) {
-                for (int i=0;i<6;i++) {
-                    Vec3 lead = root.add(s*(.4+i*.31),i*.57,i*.16);
-                    Vec3 end = point(s*(12.7-i*1.12),-3.4+i*2.06,5.7+i*.45);
-                    leaf(b,lead,end,.96-i*.066,.3,i%3==0?trim:color,color);
-                    b.cord(List.of(lead.lerp(end,.18).add(0,0,-.24),lead.lerp(end,.73).add(0,0,-.25)),.07,trim);
+        for(int s:new int[]{-1,1}) {
+            Vec3 root=point(s*1.3,2.8,3);
+            Vec3 top=point(s*10.9,-5.4,4.8), outer=point(s*13,1.3,5.5);
+            b.beam(root,top,.3,.3,kind==3?WHITE:DARK);
+            if(kind==1 || kind==2 || kind==4) {
+                // Flat stepped panels keep the silhouette broad without smooth balloon surfaces.
+                for(int i=0;i<6;i++) {
+                    double x=3.3+i*1.65, topY=-1.2-i*.73, bottom=8.2-i*.65;
+                    if(kind==1) bottom=6.5+Math.sin(i*.8)*1.8;
+                    b.box(point(s*x,(topY+bottom)*.5,4.4+i*.13),.87,(bottom-topY)*.5,.17,
+                            i%3==0?trim:color);
+                    if(kind==1) b.box(point(s*x,topY+2.3,4.16+i*.13),.45,.55,.09,VIOLET);
+                    if(kind==4) b.box(point(s*x,topY+.5,4.15+i*.13),.62,.16,.1,WHITE);
                 }
+                b.beam(top,outer,.23,.23,trim);
+                for(int i=0;i<3;i++) b.beam(root,point(s*(7+i*2.7),7-i*2.5,5.2),.17,.17,trim);
             } else {
-                double span = kind == 4 ? 14.5 : 13.1;
-                Vec3 upper = point(s*span,kind==2?-7.1:-4,6.8), outer = point(s*(span-.86),3.64,7.9),
-                        lower = point(s*7.2,10.4,6.4);
-                leaf(b,root,upper,3.53,.55,color,trim);
-                leaf(b,root,outer,3.32,.5,alpha(mix(color,INK,.16),1),color);
-                leaf(b,root,lower,3.3,.48,color,trim);
-                for (Vec3 to : List.of(upper,outer,lower)) {
-                    taper(b,trim,.21,.15,.07, root.add(0,0,.68),root.lerp(to,.46).add(0,.18,.75),to.lerp(root,.09).add(0,0,.47));
+                for(int i=0;i<7;i++) {
+                    Vec3 start=root.add(s*i*.55,i*.3,0), end=point(s*(12.8-i*.95),-3.8+i*1.75,5+i*.15);
+                    b.beam(start,end,kind==3?.25:.45,kind==3?.25:.18,i%3==0?trim:color);
+                    if(kind==3) b.box(end,.34,.34,.34,GOLD);
+                    else for(int j=0;j<3;j++) b.box(end.add(-s*j*.45,j*.35,0),.55,.3,.19,i%2==0?color:trim);
                 }
             }
+            b.box(root,.65,.75,.5,DARK);
         }
     }
 
     public static Model legacy(String id) {
-        var b = new Builder();
-        int clay = alpha(ORANGE,1), blue = alpha(BLUE,1), sage = alpha(SAGE,1), dark = alpha(mix(INK,GRAY,.3),1);
-        switch (id) {
+        var b=new Builder();
+        switch(id) {
             case "nimbus" -> {
-                for(int i=0;i<2;i++) b.loop(point(0,-11.75+i*.52,0),point(5.8,i*.8-.4,0),point(0,.66,5.6),
-                        i==0?.19:.075,32,i==0?clay:CREAM_COLOR);
-                bodyBeads(b,point(0,-11.8,0),5.79,clay);
+                return item(new Wardrobe.Item(id,Wardrobe.Shape.HALO,0xb397f5,false,0));
             }
-            case "w1" -> wings(b,clay,CREAM_COLOR,1);
-            case "w2" -> wings(b,blue,CREAM_COLOR,4);
-            case "black" -> wings(b,dark,TRIM,2);
-            case "hw_bone_wings" -> wings(b,CREAM_COLOR,clay,3);
+            case "w1" -> wings(b,VIOLET,WHITE,1);
+            case "w2" -> wings(b,ICE,VIOLET,4);
+            case "black" -> wings(b,DARK,SILVER,2);
+            case "hw_bone_wings" -> wings(b,WHITE,GOLD,3);
             case "cap" -> {
-                cap(b,clay,CREAM_COLOR,false);
-                b.cord(List.of(point(0,-10.5,0),point(0,-11.45,0)),.17,TRIM);
+                cap(b,VIOLET,WHITE,false);
+                b.box(point(0,-10.7,0),.16,.65,.16,SILVER);
             }
-            case "china" -> cap(b,sage,CREAM_COLOR,true);
+            case "china" -> cap(b,alpha(0x677e62,1),GOLD,true);
             case "nike" -> {
-                cap(b,dark,TRIM,false);
-                taper(b,CREAM_COLOR,.07,.13,.134,.045, point(-.98,-8.69,-4.41),point(-.54,-8.31,-4.51),
-                        point(.23,-8.48,-4.52),point(1.42,-9,-4.32));
+                cap(b,DARK,SILVER,false);
+                b.beam(point(-1,-8.9,-4.61),point(-.5,-8.5,-4.61),.12,.12,WHITE);
+                b.beam(point(-.5,-8.5,-4.61),point(1.5,-9.1,-4.61),.12,.12,WHITE);
             }
             case "morty" -> {
-                loop(b,point(0,-4.33,0),X.scale(4.53),Z.scale(4.51),.14,INK_COLOR);
-                b.oval(point(-2,-4.27,-4.57),1.55,1.25,.41,20,dark);
-                loop(b,point(-2,-4.27,-4.88),X.scale(1.16),Y.scale(.98),.083,clay);
+                b.frame(point(0,-4.3,0),X.scale(4.5),Z.scale(4.5),.13,DARK);
+                b.box(point(-2,-4.25,-4.7),1.48,1.22,.25,DARK);
+                b.frame(point(-2,-4.25,-4.98),X.scale(1.13),Y.scale(.89),.08,VIOLET);
             }
             case "bandana" -> {
-                loop(b,point(0,-2.22,0),X.scale(4.62),Z.scale(4.52),.59, dark);
-                leaf(b,point(-3.94,-2.24,-4.21),point(3.94,-2.29,-4.24),1.19,.47,dark,TRIM);
-                leaf(b,point(3.7,-1.86,3.7),point(5.8,2.66,6),.68,.25,dark,TRIM);
+                b.frame(point(0,-2,0),X.scale(4.5),Z.scale(4.5),.5,DARK);
+                b.box(point(0,-1.6,-4.55),4.1,1.25,.3,DARK);
+                for(int i=-2;i<=2;i++) b.box(point(i*1.1,-1.6,-4.88),.28,.09,.04,SILVER);
+                b.beam(point(4,-2,4),point(5,2,5),.45,.18,DARK);
             }
             case "kagune", "robot_tentacles" -> {
-                boolean robot = id.equals("robot_tentacles");
-                int color = robot ? dark : clay;
-                for (int s : new int[]{-1,1}) for (int i=0;i<3;i++) {
-                    Vec3 end = point(s*(7+i*2.03),-4+i*5.2,8+i);
-                    var path = List.of(point(s*1.7,3,3),point(s*3.95,2+i*1.86,5.25),
-                            point(s*(7.1+i*.86),1+i*3.1,7.36),point(s*(8.5+i*1.01),-1+i*4.9,8.95),end);
-                    b.tube(path,new double[]{.72,.66,.52,.4,.10},14,color,false);
-                    if (robot) {
-                        for(int j=1;j<4;j++) b.oval(path.get(j),.68,.68,.68,10,TRIM);
-                        for(int f : new int[]{-1,1}) taper(b,blue,.31,.22,.04,end,end.add(f*.8,0,.35),end.add(f*.5,-.63,.83));
+                boolean robot=id.equals("robot_tentacles");
+                for(int s:new int[]{-1,1}) for(int i=0;i<3;i++) {
+                    Vec3[] path={point(s*1.7,3,3),point(s*4,2+i*1.9,5.2),point(s*(7+i*.9),1+i*3.1,7.3),
+                            point(s*(8.5+i),-1+i*4.9,9),point(s*(7+i*2),-4+i*5.2,9+i)};
+                    segments(b,path,new double[]{.65,.53,.36,.18},robot?DARK:RED);
+                    for(int j=1;j<4;j++) b.box(path[j],.55-j*.07,.55-j*.07,.55-j*.07,robot?SILVER:VIOLET);
+                    if(robot) for(int q:new int[]{-1,1}) {
+                        Vec3 p=path[4];
+                        b.beam(p,p.add(q*.9,-.25,.6),.16,.16,SILVER);
+                        b.beam(p.add(q*.9,-.25,.6),p.add(q*.45,-1,1),.12,.12,VIOLET);
                     }
                 }
             }
             case "katana" -> {
-                taper(b,dark,.34,.48,.51,.15,point(-5.57,8,4),point(-3.38,5,4.38),point(2.7,-.68,4.44),point(5.43,-3.37,4.42));
-                b.cord(List.of(point(4.95,-2.92,4.42),point(8,-5.87,4.44)),.26,TRIM);
-                b.oval(point(5.27,-3.2,4.45),.74,.26,.7,16,clay);
+                Vec3 bottom=point(-5.6,8,4.3), guard=point(5.2,-3.2,4.3), handle=point(8,-6,4.3);
+                b.beam(bottom,guard,.45,.25,DARK);
+                b.beam(guard,handle,.28,.28,SILVER);
+                b.beam(guard.add(-.7,-.7,0),guard.add(.7,.7,0),.19,.48,GOLD);
+                for(int i=0;i<5;i++) b.box(guard.lerp(handle,.15+i*.17),.31,.14,.32,VIOLET);
+                b.beam(bottom,bottom.add(.6,-.6,0),.48,.29,GOLD);
             }
             case "hw_spider" -> {
-                b.oval(point(0,4.05,5.8),1.8,2.15,1.8,20,dark);
-                b.oval(point(0,1.69,4.98),1.35,1.23,1.23,16,clay);
-                for (int s : new int[]{-1,1}) for (int j=0;j<4;j++) taper(b,dark,.38,.29,.23,.07,
-                        point(s*1.12,2.2+j*.94,5),point(s*(5.21+j*.33),j*2.06-1,5.8),
-                        point(s*(6.2+j*.34),1+j*2.73,5.06),point(s*(7.05+j*.32),3+j*2.91,3.67));
-            }
-            case "hw_pumpkin" -> {
-                for(int i=0;i<9;i++) b.oval(point(0,4.35,4.91).add(polar(1.44,i*TAU/9)),1.63,2.78,1.55,16,clay);
-                taper(b,sage,.39,.37,.15,point(0,1.62,4.91),point(.26,.51,4.97),point(.62,.05,5.28));
-                for(int s : new int[]{-1,1}) leaf(b,point(s*.52,3.35,7.65),point(s*1.64,4.07,7.58),.28,.21,CREAM_COLOR,dark);
-                b.cord(List.of(point(-1.23,4.65,7.55),point(-.6,5.18,7.78),point(.58,5.18,7.78),point(1.27,4.54,7.56)),.155,CREAM_COLOR);
-            }
-            case "pet_death", "pet_zombie" -> {
-                boolean ghost = id.equals("pet_death");
-                double y = ghost ? -5 : 8;
-                Vec3 c = point(-11,y,1.25);
-                b.oval(c,2.29,2.44,2.05,18,ghost?dark:sage);
-                b.oval(c.add(0,3.97,.39), 2.18,2.87,1.71,18,ghost?dark:blue);
-                for(int s : new int[]{-1,1}) {
-                    b.oval(c.add(s*.8,-.15,-1.9),.32,.37,.25,12,ghost?CREAM_COLOR:dark);
-                    b.oval(c.add(s*1.03,6.3,.25),.71,.72,.94,12,dark);
+                b.box(point(0,4.3,5.5),1.8,2.2,1.65,DARK);
+                b.box(point(0,1.6,4.9),1.4,1.1,1.2,RED);
+                for(int s:new int[]{-1,1}) {
+                    b.box(point(s*.68,1.35,3.64),.27,.27,.09,GOLD);
+                    for(int i=0;i<4;i++) {
+                        Vec3 a=point(s*1.2,2.2+i,5), c=point(s*(5.2+i*.3),-1+i*2,5.8), d=point(s*(6.8+i*.3),3+i*2.7,3.6);
+                        b.beam(a,c,.24,.24,DARK); b.beam(c,d,.17,.17,DARK);
+                        b.box(c,.3,.3,.3,GOLD);
+                    }
                 }
-                if(ghost) loop(b,c.add(-3.3,4,0),X.scale(.96),Y.scale(1.21),.17,clay);
-                else loop(b,c.add(0,4,0),X.scale(3.81),Y.scale(4.67),.105,clay);
             }
+            case "hw_pumpkin" -> pumpkin(b);
+            case "pet_death", "pet_zombie" -> pet(b,id.equals("pet_death"));
             case "cat_ears", "crown", "horns" -> {
-                Wardrobe.Shape shape = switch(id) {
+                Wardrobe.Shape shape=switch(id) {
                     case "cat_ears" -> Wardrobe.Shape.EARS;
                     case "crown" -> Wardrobe.Shape.CROWN;
                     default -> Wardrobe.Shape.HORNS;
                 };
-                return item(new Wardrobe.Item(id,shape,id.equals("horns") ? INK : ORANGE,false,0));
+                return item(new Wardrobe.Item(id,shape,id.equals("crown")?0xd6b970:0x282136,false,0));
             }
             default -> throw new IllegalArgumentException("Unknown cosmetic " + id);
         }
         return new Model(b.bake(),List.of());
     }
 
-    private static void bodyBeads(Builder b,Vec3 center,double r,int color) {
-        for(int i=0;i<4;i++) b.oval(center.add(polar(r,TAU*i/4)),.38,.31,.38,12,color);
+    private static void pumpkin(Builder b) {
+        int orange=alpha(0xc77946,1);
+        b.box(point(0,4.3,5),2.8,2.55,2.25,orange);
+        b.box(point(0,4.3,5),2.15,2.9,1.85,orange);
+        for(int s:new int[]{-1,1}) {
+            b.box(point(s*2.9,4.3,5),.35,1.9,1.7,alpha(0xa75d38,1));
+            b.box(point(s*1.15,3.7,7.29),.52,.44,.06,DARK);
+            b.box(point(s*1.15,3.68,7.36),.23,.18,.015,GOLD);
+            b.box(point(s*2,4.4,2.6),.3,2.3,.2,DARK);
+        }
+        b.box(point(0,5.2,7.29),1.25,.24,.06,DARK);
+        b.box(point(0,5,7.36),.19,.2,.02,GOLD);
+        b.beam(point(0,1.5,5),point(.4,.2,5.3),.34,.34,GREEN);
+        b.box(point(1,.5,5.3),.65,.12,.4,GREEN);
+        for(int i=0;i<3;i++) {
+            Vec3 p=point(-1.4+i*1.3,1.15,5.5);
+            b.box(p,.35,.65,.35,i%2==0?VIOLET:WHITE);
+            b.box(p.add(0,-.8,0),.19,.16,.19,WHITE);
+        }
+    }
+
+    private static void pet(Builder b,boolean reaper) {
+        Vec3 c=point(-11,reaper?-5:8,1.25);
+        int skin=reaper?DARK:GREEN;
+        b.box(c,2.1,2.1,2.1,skin);
+        b.box(c.add(0,4,.1),1.75,1.85,1.25,reaper?DARK:alpha(0x586e95,1));
+        for(int s:new int[]{-1,1}) {
+            b.box(c.add(s*.8,-.2,-2.13),.33,.3,.05,reaper?WHITE:DARK);
+            b.box(c.add(s*.86,6.4,.2),.64,.9,.73,reaper?DARK:alpha(0x443954,1));
+            b.beam(c.add(s*1.85,2.7,0),c.add(s*2.7,4.7,-.7),.48,.48,skin);
+        }
+        if(reaper) {
+            b.box(c.add(0,.8,-2.13),.48,.14,.05,SILVER);
+            for(int i=-1;i<=1;i++) b.box(c.add(i*1.12,6,.1),.5,.45+Math.abs(i)*.3,1.3,DARK);
+            Vec3 staff=c.add(-3.7,3.4,0);
+            b.box(staff,.16,4,.16,alpha(0x685548,1));
+            b.beam(staff.add(0,-3.7,0),staff.add(2.9,-3.7,0),.17,.25,SILVER);
+            b.beam(staff.add(2.9,-3.7,0),staff.add(3.8,-2.5,0),.14,.2,SILVER);
+            Vec3 lamp=c.add(3.2,5,-.7);
+            b.box(lamp,.52,.68,.52,GOLD);
+            b.frame(lamp.add(0,-.8,0),X.scale(.46),Y.scale(.32),.1,DARK);
+            for(int s:new int[]{-1,1}) b.box(lamp.add(s*.5,0,-.54),.08,.7,.08,DARK);
+        } else {
+            b.box(c.add(0,.85,-2.15),.5,.12,.04,DARK);
+            // Square-edged skipping rope; Cosmetics supplies the pet's existing motion.
+            b.frame(c.add(0,4,-.7),X.scale(3.65),Y.scale(4.65),.1,VIOLET);
+            for(int s:new int[]{-1,1}) b.box(c.add(s*2.7,4.7,-.7),.2,.45,.2,GOLD);
+        }
+    }
+
+    private static void segments(Builder b,Vec3[] path,double[] sizes,int color) {
+        for(int i=0;i<path.length-1;i++) b.beam(path[i],path[i+1],sizes[i],sizes[i],color);
+    }
+
+    private static void gem(Builder b,Vec3 c,double x,double y,double z,int color) {
+        b.box(c,x*.72,y,z,color);
+        b.box(c,x,y*.63,z*.84,color);
+        b.box(c.add(-x*.25,-y*.4,-z-.015),x*.22,y*.18,.025,WHITE);
     }
 
     public static List<Face> propeller() {
-        var b = new Builder();
-        for(int s : new int[]{-1,1})
-            leaf(b,point(0,-11.44,0),point(s*3.21,-11.46,s*.41),.48,.17,TRIM,CREAM_COLOR);
-        b.oval(point(0,-11.44,0),.39,.24,.39,12,alpha(ORANGE,1));
+        var b=new Builder();
+        b.box(point(0,-11.44,0),3.2,.12,.36,SILVER);
+        b.box(point(0,-11.44,0),.36,.12,3.2,VIOLET);
+        b.box(point(0,-11.5,0),.42,.24,.42,GOLD);
         return b.bake();
     }
 
-    private static void loop(Builder b, Vec3 c, Vec3 x, Vec3 y, double w, int color) {
-        b.loop(c,x,y,w,28,color);
-    }
-
-    private static void taper(Builder b,int color,double a,double d,double e,Vec3... path) {
-        b.tube(List.of(path),new double[]{a,d,e},20,color,false);
-    }
-    private static void taper(Builder b,int color,double a,double d,double e,double f,Vec3... path) {
-        b.tube(List.of(path),new double[]{a,d,e,f},20,color,false);
-    }
-    private static void taper(Builder b,int color,double a,double d,double e,double f,double g,Vec3... path) {
-        b.tube(List.of(path),new double[]{a,d,e,f,g},20,color,false);
-    }
-    private static void taper(Builder b,int color,double a,double d,double e,double f,double g,double h,Vec3... path) {
-        b.tube(List.of(path),new double[]{a,d,e,f,g,h},24,color,false);
-    }
-
-    private static void leaf(Builder b, Vec3 start, Vec3 tip, double width, double depth, int color, int trim) {
-        Vec3 span = tip.subtract(start);
-        Vec3 across = span.cross(Math.abs(span.normalize().dot(Z)) > .92 ? Y : Z).normalize();
-        Vec3 normal = across.cross(span).normalize();
-        Vec3 mid = start.lerp(tip,.46);
-        Vec3 ridge = mid.add(normal.scale(depth));
-        Vec3 back = mid.subtract(normal.scale(depth*.62));
-        List<Vec3> outline = new ArrayList<>();
-        outline.add(start);
-        for (int side : new int[]{1,-1}) {
-            for(int i=1;i<6;i++){
-                double t = (side==1?i:6-i)/6d;
-                outline.add(start.lerp(tip,t).add(across.scale(side * width * Math.pow(Math.sin(Math.PI*t),.91))));
-            }
-            if(side==1) outline.add(tip);
+    public static void star(Builder b,Vec3 center,double radius,double depth,int color,int trim) {
+        // A pixel star: one central square, four stepped arms and four corner pixels.
+        double u=radius/3;
+        b.box(center,u,u,depth,color);
+        for(int s:new int[]{-1,1}) {
+            b.box(center.add(s*u*1.65,0,0),u*.65,u*.55,depth,color);
+            b.box(center.add(0,s*u*1.65,0),u*.55,u*.65,depth,color);
+            b.box(center.add(s*u*2.6,0,0),u*.3,u*.3,depth,trim);
+            b.box(center.add(0,s*u*2.6,0),u*.3,u*.3,depth,trim);
         }
-        for(int i=0;i<outline.size();i++){
-            Vec3 a=outline.get(i), c=outline.get((i+1)%outline.size());
-            b.triangle(ridge,a,c,color);
-            b.triangle(back,c,a,trim);
-        }
+        b.box(center.add(0,0,-depth-.015),u*.4,u*.4,.02,trim);
     }
 
-    public static void star(Builder b, Vec3 center, double radius, double depth, int color, int trim) {
-        Vec3 previous = null;
-        for (int i=0;i<=10;i++) {
-            double a = i*Math.PI/5-Math.PI/2, r = radius*(i%2==0?1:.46);
-            Vec3 next = center.add(Math.cos(a)*r,Math.sin(a)*r,0);
-            if (previous != null) {
-                b.triangle(center.add(0,0,-depth),next,previous,i%2==0?color:trim);
-                b.triangle(center.add(0,0,depth),previous,next,i%2==0?color:trim);
-            }
-            previous = next;
-        }
-    }
-
-    public static void snowflake(Builder b, Vec3 center, double r, int color) {
-        for (int i=0;i<6;i++) {
-            double a=i*TAU/6;
-            Vec3 arm=point(Math.cos(a),Math.sin(a),0);
-            Vec3 fork=point(-arm.y,arm.x,0);
-            b.cord(List.of(center,center.add(arm.scale(r))),r*.062,color);
-            for(int s : new int[]{-1,1}) b.cord(List.of(center.add(arm.scale(r*.56)),
-                    center.add(arm.scale(r*.82)).add(fork.scale(s*r*.2))),r*.045,color);
+    public static void snowflake(Builder b,Vec3 center,double r,int color) {
+        double u=r/4;
+        b.box(center,r,u*.35,u*.3,color);
+        b.box(center,u*.35,r,u*.3,color);
+        for(int s:new int[]{-1,1}) for(int q:new int[]{-1,1}) {
+            b.box(center.add(s*r*.6,q*u,0),u*.3,u,u*.3,color);
+            b.box(center.add(s*u,q*r*.6,0),u,u*.3,u*.3,color);
         }
     }
 }

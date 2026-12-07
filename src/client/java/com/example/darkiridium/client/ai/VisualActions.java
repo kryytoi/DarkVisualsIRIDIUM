@@ -20,8 +20,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /** Typed operations available to the model. Identifiers and values are checked again on the client thread. */
 public final class VisualActions {
+    private static final Pattern HEX_COLOR = Pattern.compile("#[0-9a-fA-F]{6}");
+    private static final Pattern NUMBER_TOKEN = Pattern.compile("\\b(\\d+(?:\\.\\d+)?)\\b");
     public record Snapshot(String themeId, GuiStyle style, Map<String, Boolean> enabled,
                            Map<String, Map<String, JsonElement>> settings) {
         public static Snapshot capture() {
@@ -208,5 +213,193 @@ public final class VisualActions {
             case BOOLEAN, COLOR, CHOICE, NUMBER -> true;
             default -> false;
         };
+    }
+
+    /** Local intent-based fallback used when OpenCode CLI is unavailable, region-blocked, or rate-limited. */
+    public static Answer fallback(String userInput) {
+        var manager = ClickGuiManager.get();
+        String plan = buildFallbackPlan(userInput, manager.features().features(), manager.themes());
+        if (!plan.startsWith("{")) {
+            return new Answer(plan, List.of());
+        }
+        return apply(plan);
+    }
+
+    static String buildFallbackPlan(String userInput, List<ClientFeature> features, List<GuiTheme> themes) {
+        String raw = userInput == null ? "" : userInput.strip();
+        boolean ru = hasCyrillic(raw);
+        if (raw.isEmpty()) {
+            return ru ? "Напиши запрос, например: «включи skeleton esp» или «новогодний режим»."
+                    : "Enter a request, e.g. \"enable skeleton esp\" or \"christmas mode\".";
+        }
+
+        String lower = raw.toLowerCase(Locale.ROOT);
+        boolean disable = containsAny(lower, "выкл", "откл", "убер", "выруби", "disable", "turn off", "hide", "remove");
+        boolean enable = !disable && (containsAny(lower, "вкл", "вруби", "покаж", "добав", "сдела", "постав",
+                "enable", "turn on", "show", "activate", "use", "set") || !lower.contains("?"));
+
+        List<JsonObject> actions = new ArrayList<>();
+
+        // 1. Style switches
+        if (containsAny(lower, "жидк", "стекл", "glass", "liquid")) {
+            actions.add(op("style", "id", "LIQUID_GLASS"));
+        } else if (containsAny(lower, "графит", "default style", "обычн") && containsAny(lower, "стил", "style")) {
+            actions.add(op("style", "id", "DEFAULT"));
+        }
+
+        // 2. HUD presets
+        if (containsAny(lower, "pvp", "пвп")) {
+            actions.add(op("hud_preset", "mode", "pvp"));
+        } else if (containsAny(lower, "минимал", "minimal")) {
+            actions.add(op("hud_preset", "mode", "minimal"));
+        } else if (containsAny(lower, "полный hud", "full hud", "все элементы hud")) {
+            actions.add(op("hud_preset", "mode", "full"));
+        }
+
+        // 3. Themes (built-in or custom)
+        String detectedHex = detectHexOrNamedColor(lower);
+        if (containsAny(lower, "тем", "theme", "палитр", "palette")) {
+            if (containsAny(lower, "christmas", "новогод", "рождеств", "mary", "merry")) {
+                actions.add(op("theme", "id", hasTheme(themes, "christmas") ? "christmas" : "frost"));
+            } else if (containsAny(lower, "frost", "мороз", "зим", "winter", "лед", "лёд")) {
+                actions.add(op("theme", "id", "frost"));
+            } else if (containsAny(lower, "paper", "бумаг", "светл", "light")) {
+                actions.add(op("theme", "id", "paper"));
+            } else if (containsAny(lower, "iridium", "иридиум", "стандарт")) {
+                actions.add(op("theme", "id", "iridium"));
+            } else if (detectedHex != null) {
+                var obj = new JsonObject();
+                obj.addProperty("op", "create_theme");
+                obj.addProperty("name", "AI " + detectedHex.substring(1));
+                obj.addProperty("accent", detectedHex);
+                obj.addProperty("background", "#121019");
+                actions.add(obj);
+            }
+        }
+
+        // 4. Custom visual ring / orbits / sparks / trail
+        if (containsAny(lower, "кольц", "ring", "орбит", "orbit", "искр", "spark", "след", "trail")
+                && containsAny(lower, "созда", "сдела", "добав", "вокруг", "create", "make", "add", "around")) {
+            String shape = containsAny(lower, "орбит", "orbit") ? "ORBITS"
+                    : containsAny(lower, "искр", "spark") ? "SPARKS"
+                    : containsAny(lower, "след", "trail") ? "TRAIL" : "RING";
+            String color = detectedHex != null ? detectedHex : "#B397F5";
+            var obj = new JsonObject();
+            obj.addProperty("op", "create");
+            obj.addProperty("id", "ai-" + shape.toLowerCase(Locale.ROOT) + "-" + Math.abs(raw.hashCode() % 10000));
+            obj.addProperty("name", "AI " + shape.charAt(0) + shape.substring(1).toLowerCase(Locale.ROOT));
+            obj.addProperty("shape", shape);
+            obj.addProperty("color", color);
+            obj.addProperty("radius", 2.0);
+            obj.addProperty("amount", 24);
+            actions.add(obj);
+        }
+
+        // 5. Feature matching (New Year, Merry Christmas, Skeleton ESP, Gazjava, Hrumki, etc.)
+        if (containsAny(lower, "новогод", "рождеств", "christmas", "mary", "merry")) {
+            addFeatureToggle(actions, features, "merry-christmas", !disable);
+            addFeatureToggle(actions, features, "new-year", !disable);
+            if (!disable && hasTheme(themes, "christmas")) actions.add(op("theme", "id", "christmas"));
+        } else if (containsAny(lower, "зима", "зимн", "снег", "new year", "new-year", "winter", "snow")) {
+            addFeatureToggle(actions, features, "new-year", !disable);
+            Double num = extractNumber(lower);
+            if (!disable && num != null && containsAny(lower, "плотн", "density")) {
+                var s = op("setting", "id", "new-year");
+                s.addProperty("key", "density");
+                s.addProperty("value", Math.clamp(num, 8, 90));
+                actions.add(s);
+            }
+        }
+
+        if (containsAny(lower, "skeleton", "скелет", "кост")) {
+            addFeatureToggle(actions, features, "skeleton-esp", !disable);
+        }
+        if (containsAny(lower, "gazjava", "газяв", "газиров", "кола", "сода")) {
+            addFeatureToggle(actions, features, "Gazjava", !disable);
+        }
+        if (containsAny(lower, "hrumki", "хрумк", "чипс", "снек")) {
+            addFeatureToggle(actions, features, "Hrumki", !disable);
+        }
+
+        // Generic match against any registered VISUALS feature if nothing matched yet
+        if (actions.isEmpty()) {
+            for (var feature : features) {
+                if (feature.category() != ClientFeature.Category.VISUALS) continue;
+                String idLower = feature.id().toLowerCase(Locale.ROOT);
+                String nameLower = Component.translatable(feature.nameKey()).getString().toLowerCase(Locale.ROOT);
+                if (lower.contains(idLower) || lower.contains(idLower.replace('-', ' '))
+                        || (!nameLower.isBlank() && lower.contains(nameLower))) {
+                    var obj = op("enable", "id", feature.id());
+                    obj.addProperty("enabled", enable);
+                    actions.add(obj);
+                    if (actions.size() >= 4) break;
+                }
+            }
+        }
+
+        if (actions.isEmpty()) {
+            return ru
+                    ? "OpenCode сейчас недоступен (лимит или регион), но локальный режим работает! Попробуй:\n• «включи skeleton esp»\n• «включи новогодний режим»\n• «включи газяву и хрумки»\n• «создай лиловое кольцо»\n• «тема frost» или «стиль liquid glass»"
+                    : "OpenCode is currently unavailable (quota or region), but local mode is active! Try:\n• \"enable skeleton esp\"\n• \"christmas mode\"\n• \"create a violet ring\"\n• \"frost theme\" or \"liquid glass style\"";
+        }
+
+        var root = new JsonObject();
+        root.addProperty("reply", ru ? "Готово (локальный режим Iridium AI):" : "Done (Iridium AI local mode):");
+        var arr = new JsonArray();
+        for (int i = 0; i < Math.min(4, actions.size()); i++) arr.add(actions.get(i));
+        root.add("actions", arr);
+        return root.toString();
+    }
+
+    private static JsonObject op(String opName, String key, String value) {
+        var obj = new JsonObject();
+        obj.addProperty("op", opName);
+        obj.addProperty(key, value);
+        return obj;
+    }
+
+    private static void addFeatureToggle(List<JsonObject> actions, List<ClientFeature> features, String id, boolean enabled) {
+        boolean exists = features.stream()
+                .anyMatch(f -> f.category() == ClientFeature.Category.VISUALS && f.id().equals(id));
+        if (!exists) return;
+        for (var existing : actions) {
+            if ("enable".equals(existing.get("op").getAsString()) && id.equals(existing.get("id").getAsString())) return;
+        }
+        var obj = op("enable", "id", id);
+        obj.addProperty("enabled", enabled);
+        actions.add(obj);
+    }
+
+    private static boolean hasTheme(List<GuiTheme> themes, String id) {
+        return themes.stream().anyMatch(t -> t.id().equals(id));
+    }
+
+    private static boolean hasCyrillic(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.UnicodeBlock.of(text.charAt(i)) == Character.UnicodeBlock.CYRILLIC) return true;
+        }
+        return false;
+    }
+
+    private static boolean containsAny(String haystack, String... needles) {
+        for (String n : needles) if (haystack.contains(n)) return true;
+        return false;
+    }
+
+    private static Double extractNumber(String text) {
+        Matcher m = NUMBER_TOKEN.matcher(text);
+        return m.find() ? Double.parseDouble(m.group(1)) : null;
+    }
+
+    private static String detectHexOrNamedColor(String lower) {
+        Matcher m = HEX_COLOR.matcher(lower);
+        if (m.find()) return m.group().toUpperCase(Locale.ROOT);
+        if (containsAny(lower, "лилов", "фиолет", "violet", "lilac", "purple", "неон", "neon")) return "#B397F5";
+        if (containsAny(lower, "красн", "red")) return "#F26B8A";
+        if (containsAny(lower, "зелен", "зелён", "green")) return "#7AD99E";
+        if (containsAny(lower, "син", "голуб", "blue", "cyan", "ice")) return "#7CC8F8";
+        if (containsAny(lower, "золот", "желт", "жёлт", "gold", "yellow")) return "#F5C76B";
+        if (containsAny(lower, "розов", "pink")) return "#F2A1B7";
+        return null;
     }
 }

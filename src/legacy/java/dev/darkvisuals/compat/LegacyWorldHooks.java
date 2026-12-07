@@ -37,6 +37,7 @@ public final class LegacyWorldHooks {
         try {
             darkvisuals.post(new EventRender3D.Game(ticks,new PoseStack()));
             com.example.darkiridium.client.visual.NewYear.drawWorld(new PoseStack());
+            com.example.darkiridium.client.cosmetic.BlockCosmeticRenderer.drawWorld(new PoseStack());
             com.example.darkiridium.client.visual.SkeletonEsp.drawWorld(ticks);
             com.example.darkiridium.client.visual.CustomVisuals.draw(new PoseStack());
             LegacyEntities.flush();

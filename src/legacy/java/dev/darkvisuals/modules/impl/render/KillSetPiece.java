@@ -4,7 +4,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.example.darkiridium.client.cosmetic.CosmeticMeshes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.world.phys.AABB;
+import java.awt.Color;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,55 +16,137 @@ final class KillSetPiece {
     private final Vec3 origin, approach;
     private final double width, height;
     private final List<Part> pieces = new ArrayList<>();
+    private static final int DARK = 0x282136, SILVER = 0xb9aec9, WHITE = 0xf2eefa;
+    private static final int ICE = 0xa8d9ec, PINE = 0x52775c, GOLD = 0xd6b970, BERRY = 0xa94c63;
+    private static final List<Face> STAR = starMesh();
     private int grabbed = -1;
     private double holdDistance;
-    private long previousFrame;
 
     private static final class Part {
-        Vec3 position;
-        final Vec3 size, impulse;
-        Vec3 rest, velocity = Vec3.ZERO;
-        boolean moved;
-        Part(Vec3 start, Vec3 rest, Vec3 size, Vec3 impulse) {
-            position = start; this.rest = rest; this.size = size; this.impulse = impulse;
+        Vec3 position, previous, velocity, rotation=Vec3.ZERO, previousRotation=Vec3.ZERO;
+        Vec3 spin;
+        final Vec3 size;
+        Part(Vec3 position,Vec3 size,Vec3 velocity,Vec3 spin) {
+            this.position=position; previous=position; this.size=size; this.velocity=velocity; this.spin=spin;
         }
     }
 
     KillSetPiece(Vec3 origin, float width, float height, Vec3 viewer) {
-        this.origin = origin;
-        this.width = Math.clamp(width, .45, 2.5);
-        this.height = Math.clamp(height, .65, 3.8);
-        Vec3 toward = viewer.subtract(origin).multiply(1, 0, 1).normalize();
-        approach = toward.lengthSqr() < .01 ? new Vec3(0, 0, 1) : toward;
-        add(0, .84, 0, .62, .23, .58);
-        add(0, .58, 0, .72, .33, .47);
-        for (int side : new int[]{-1, 1}) {
-            add(side * .55, .59, 0, .26, .34, .30);
-            add(side * .21, .23, 0, .29, .35, .32);
+        this.origin=origin;
+        this.width=Math.clamp(width,.45,2.5);
+        this.height=Math.clamp(height,.65,3.8);
+        Vec3 toward=viewer.subtract(origin).multiply(1,0,1).normalize();
+        approach=toward.lengthSqr()<.01?new Vec3(0,0,1):toward;
+        add(0,.87,0,.72,.26,.72);
+        add(0,.55,0,.72,.37,.4);
+        for(int s:new int[]{-1,1}) {
+            add(s*.56,.55,0,.3,.37,.4);
+            add(s*.2,.18,0,.32,.36,.4);
         }
     }
 
-    private void add(double x, double y, double z, double w, double h, double d) {
-        Vec3 start = origin.add(x * width, y * height, z * width);
-        Vec3 impulse = new Vec3(x * 1.25, .35 + y * .4, (y - .4) * 1.4);
-        Vec3 size = new Vec3(w * width, h * height, d * width);
-        Vec3 rest = origin.add(x * width * 1.6, size.y / 2, z * width + impulse.z);
-        pieces.add(new Part(start, rest, size, impulse));
+    private void add(double x,double y,double z,double w,double h,double d) {
+        int i=pieces.size();
+        pieces.add(new Part(origin.add(x*width,y*height,z*width),point(w*width,h*height,d*width),
+                approach.scale(-1.25).add(x*1.9,1.4+y,Math.sin(i*2.4)*.5),
+                point(1.1+i*.35,(i%2==0?1:-1)*1.5,Math.sin(i*1.7)*1.2)));
     }
 
-    void draw(PoseStack pose, KillEffect.Mode mode, double t) {
-        var solid = new Builder();
-        var air = new Builder();
-        switch (mode) {
-            case FPV -> drone(solid, air, t);
-            case TORNADO -> tornado(solid, air, t);
-            case FROST -> frost(solid, air, t);
-            case RAGDOLL -> ragdoll(solid, t);
-            case NEW_YEAR -> holiday(solid, air, t);
+    private static List<Face> starMesh() {
+        var b=new Builder(); CosmeticMeshes.star(b,Vec3.ZERO,1,.17,alpha(GOLD,1),alpha(WHITE,1)); return b.bake();
+    }
+
+    double pick(Vec3 eye,Vec3 view) {
+        double best=Double.POSITIVE_INFINITY;
+        for(Part p:pieces) {
+            var hit=new AABB(p.position.subtract(p.size.scale(.6)),p.position.add(p.size.scale(.6)))
+                    .clip(eye,eye.add(view.scale(8)));
+            if(hit.isPresent()) best=Math.min(best,hit.get().distanceTo(eye));
+        }
+        return best;
+    }
+
+    void grab(Vec3 eye,Vec3 view) {
+        double best=Double.POSITIVE_INFINITY;
+        for(int i=0;i<pieces.size();i++) {
+            Part p=pieces.get(i);
+            var hit=new AABB(p.position.subtract(p.size.scale(.6)),p.position.add(p.size.scale(.6)))
+                    .clip(eye,eye.add(view.scale(8)));
+            if(hit.isPresent() && hit.get().distanceTo(eye)<best) {
+                best=hit.get().distanceTo(eye); grabbed=i; holdDistance=Math.max(.6,p.position.subtract(eye).dot(view));
+            }
+        }
+    }
+
+    void release() { grabbed=-1; }
+
+    void tick() {
+        Minecraft mc=Minecraft.getInstance();
+        if(mc.level==null || mc.player==null) return;
+        for(int i=0;i<pieces.size();i++) {
+            Part p=pieces.get(i);
+            p.previous=p.position; p.previousRotation=p.rotation;
+            for(int sub=0;sub<4;sub++) {
+                double dt=KillMotion.STEP/4;
+                if(i==grabbed) {
+                    Vec3 target=mc.player.getEyePosition().add(mc.player.getLookAngle().scale(holdDistance));
+                    p.velocity=target.subtract(p.position).scale(12);
+                    if(p.velocity.length()>12) p.velocity=p.velocity.normalize().scale(12);
+                } else p.velocity=KillMotion.gravity(p.velocity,dt);
+                Vec3 nextRotation=p.rotation.add(p.spin.scale(dt));
+                // A swept volume encloses both orientations; flat ground uses the actual rotated bounds.
+                Vec3 half=halfExtent(p.size,p.rotation), nextHalf=halfExtent(p.size,nextRotation);
+                AABB box=new AABB(p.position.subtract(half),p.position.add(half));
+                double[] delta={p.velocity.x*dt,p.velocity.y*dt,p.velocity.z*dt};
+                boolean grounded=false;
+                for(int axis:new int[]{1,0,2}) {
+                    double desired=delta[axis];
+                    Vec3 movement=point(axis==0?desired:0,axis==1?desired:0,axis==2?desired:0);
+                    for(var shape:mc.level.getBlockCollisions(null,box.expandTowards(movement).inflate(.001)))
+                        for(AABB obstacle:shape.toAabbs()) delta[axis]=KillMotion.clip(box,obstacle,delta[axis],axis);
+                    Vec3 actual=point(axis==0?delta[axis]:0,axis==1?delta[axis]:0,axis==2?delta[axis]:0);
+                    box=box.move(actual); p.position=p.position.add(actual);
+                    if(Math.abs(desired-delta[axis])>1e-7) {
+                        if(axis==1) { grounded=desired<0; p.velocity=point(p.velocity.x,-p.velocity.y*.2,p.velocity.z); }
+                        else p.velocity=point(axis==0?-p.velocity.x*.15:p.velocity.x,p.velocity.y,axis==2?-p.velocity.z*.15:p.velocity.z);
+                    }
+                }
+                AABB rotated=new AABB(p.position.subtract(nextHalf).add(.001,.001,.001),p.position.add(nextHalf).subtract(.001,.001,.001));
+                if(mc.level.noCollision(rotated)) p.rotation=nextRotation;
+                else p.spin=p.spin.scale(.3);
+                if(grounded) { p.velocity=p.velocity.multiply(.8,1,.8); p.spin=p.spin.scale(.85); }
+            }
+        }
+    }
+
+    private static Vec3 halfExtent(Vec3 size,Vec3 rotation) {
+        Vec3 x=point(size.x*.5,0,0).xRot((float)rotation.x).yRot((float)rotation.y);
+        Vec3 y=point(0,size.y*.5,0).xRot((float)rotation.x).yRot((float)rotation.y);
+        Vec3 z=point(0,0,size.z*.5).xRot((float)rotation.x).yRot((float)rotation.y);
+        return point(Math.abs(x.x)+Math.abs(y.x)+Math.abs(z.x),Math.abs(x.y)+Math.abs(y.y)+Math.abs(z.y),Math.abs(x.z)+Math.abs(y.z)+Math.abs(z.z));
+    }
+
+    record Geometry(Builder solid,Builder air) {}
+
+    Geometry geometry(KillEffect.Mode mode,double t,float partial,Color accent) {
+        t=Math.clamp(t,0,1);
+        int violet=accent.getRGB()&0xffffff;
+        var solid=new Builder(); var air=new Builder();
+        switch(mode) {
+            case FPV -> drone(solid,air,t);
+            case TORNADO -> tornado(solid,air,t,violet);
+            case FROST -> frost(solid,air,t,violet);
+            case RAGDOLL -> ragdoll(solid,air,t,partial,violet);
+            case NEW_YEAR -> holiday(solid,air,t,violet);
             default -> { }
         }
-        solid.drawWorld(pose,true);
-        air.drawWorld(pose,false);
+        return new Geometry(solid,air);
+    }
+
+    void draw(PoseStack pose,KillEffect.Mode mode,double t,float partial,Color accent) {
+        Geometry mesh=geometry(mode,t,partial,accent);
+        mesh.solid.drawWorld(pose,true);
+        mesh.air.drawWorld(pose,false);
     }
 
     private void drone(Builder solid, Builder air, double t) {
@@ -102,145 +185,144 @@ final class KillSetPiece {
         }
     }
 
-    private void tornado(Builder solid, Builder air, double t) {
-        double strength = Math.pow(Math.sin(Math.PI*t),.68);
-        for (int arm=0;arm<3;arm++) {
+    private void tornado(Builder solid,Builder air,double t,int violet) {
+        double fade=KillMotion.envelope(t,.14,.7), lift=KillMotion.smooth(KillMotion.phase(t,0,.8));
+        double tower=height+2.4;
+        for(int arm=0;arm<4;arm++) {
             Vec3 previous=null;
-            for(int i=0;i<=52;i++) {
-                double h=i/52d, angle=arm*TAU/3 + h*17 - t*21;
-                double radius=(.12+Math.pow(h,1.38)*1.35)*(.62+strength*.38);
-                Vec3 center=origin.add(.25*Math.sin(h*2.8+t*3),.13+h*(height+2.25),.22*h);
-                Vec3 p=center.add(polar(radius,angle));
-                if(previous!=null) {
-                    double thickness=(.044+h*.2)*Math.sin(Math.PI*h);
-                    ribbon(air,previous,p,UP.scale(thickness),arm==0?CREAM:PAPER,strength*(.84-h*.61));
-                }
+            for(int i=0;i<=32;i++) {
+                double h=i/32d, a=arm*TAU/4+h*17-t*30;
+                double r=(.13+Math.pow(h,1.35)*1.35)*(.4+.6*fade);
+                Vec3 p=origin.add(polar(r,a)).add(.22*h*Math.sin(t*7),.08+h*tower,.18*h);
+                if(previous!=null) ribbon(air,previous,p,UP.scale(.04+.18*h),arm%2==0?WHITE:violet,
+                        fade*(.65-.42*h));
                 previous=p;
             }
         }
-        for(int i=0;i<17;i++) {
-            double h=(i/17d+t*1.9)%1, a=h*15+t*27+i*2.4;
-            Vec3 p=origin.add(polar(.15+h*1.1,a)).add(0,.08+h*(height+1.4),0);
-            roundMote(air,p,.018+(.04*h),alpha(i%5==0?BLUE:CREAM,strength*(.55-.35*h)));
+        for(int i=0;i<38;i++) {
+            double h=(i/38d+t*1.1)%1, a=i*2.39996-t*29+h*9;
+            Vec3 p=origin.add(polar(.16+h*1.28,a)).add(0,.1+h*tower,0);
+            double size=.025+(i%4)*.013;
+            block(air,p,point(size,size*.65,size),a,h*5,alpha(i%4==0?violet:SILVER,fade*.85));
         }
-        for(int i=0;i<pieces.size();i++){
+        pulse(air,origin.add(0,.035,0),.3+fade*.7,.08,alpha(violet,fade*.4));
+        for(int i=0;i<pieces.size();i++) {
             Part part=pieces.get(i);
-            double wake=Math.sin(Math.PI*t);
-            Vec3 offset=part.position.subtract(origin);
-            double a=t*18+i*1.32;
-            Vec3 p=origin.add(polar((.18+offset.length()*.35)*wake,a)).add(0,offset.y+t*2.55,0);
-            if(t<.76) shard(solid,p,.038+part.size.x*.12,.11+part.size.y*.18,a,alpha(PAPER,1));
+            double a=t*24+i*TAU/6, r=(.3+i*.035)*fade;
+            Vec3 p=origin.add(polar(r,a)).add(0,part.previous.y-origin.y+lift*2.3,0);
+            block(air,p,part.size.scale(.65),a,t*7,alpha(i==0?WHITE:DARK,fade));
         }
     }
 
-    private void frost(Builder solid, Builder air, double t) {
-        final double fracture=.57;
-        if(t<fracture) {
-            double growth=Math.pow(Math.min(1,t/.36),.74);
-            if(growth<.02) return;
-            for(int i=0;i<9;i++) {
-                double a=i*2.39996;
-                Vec3 p=origin.add(polar(.27+width*.14+i%3*.1,a)).add(0,(i%3)*.11,0);
-                double length=(.4+(i%5)*.17+height*.12)*growth;
-                shard(solid,p.add(0,length*.48,0),(.06+i%3*.025)*growth,length,a,alpha(i%4==0?CREAM:BLUE,1));
+    private void frost(Builder solid,Builder air,double t,int violet) {
+        double grow=KillMotion.smooth(KillMotion.phase(t,0,.32));
+        double shatter=KillMotion.phase(t,.57,1), fade=1-KillMotion.smooth(shatter);
+        if(shatter==0 && grow>0) {
+            for(int i=0;i<pieces.size();i++) {
+                Part p=pieces.get(i);
+                block(air,p.previous,p.size.scale(.94),0,0,alpha(mix(DARK,ICE,.25+grow*.5),grow*.8));
             }
-            pulse(air,origin.add(0,.065,0),.15+growth*.66,.07,alpha(BLUE,growth*.55));
-            return;
+            // Three overlapping flat ice slabs enclose the silhouette, with a stepped frost rim.
+            air.box(origin.add(0,height*.52,0),width*.66,height*.54*grow,width*.54,alpha(ICE,grow*.24));
+            air.frame(origin.add(0,height*.52,0),point(width*.67,0,0),point(0,height*.54*grow,0),.025,alpha(WHITE,grow*.8));
+            for(int i=0;i<10;i++) {
+                double a=i*TAU/10, length=(.45+(i%4)*.28+height*.24)*grow;
+                Vec3 p=origin.add(polar(width*.53+(i%2)*.14,a)).add(0,length*.45,0);
+                shard(air,p,.08+(i%3)*.035,length,a,alpha(i%3==0?WHITE:ICE,grow*.78));
+            }
+            if(grow>.8) for(int i=0;i<4;i++) {
+                double y=height*(.18+i*.18);
+                air.beam(origin.add(-width*.4,y,-width*.56),origin.add(width*.3,y+.17,-width*.56),.012,.012,alpha(WHITE,(grow-.8)*4));
+            }
+        } else if(shatter>0) {
+            double u=shatter;
+            for(int i=0;i<40;i++) {
+                double a=i*2.39996, speed=.6+(i%7)*.18;
+                Vec3 p=origin.add(polar(speed*u,a)).add(0,Math.max(.035,(i%8)*height/8+u*1.2-u*u*2),0);
+                block(air,p,point(.05+(i%3)*.026,.08+(i%4)*.04,.035+(i%2)*.03),a+u*5,u*7,
+                        alpha(i%5==0?WHITE:ICE,fade*.85));
+            }
+            pulse(air,origin.add(0,.04,0),width*.6+u*1.8,.09,alpha(ICE,fade*.65));
         }
-        double u=(t-fracture)/(1-fracture), fade=1-u;
-        pulse(air,origin.add(0,.077,0),.44+1.54*u,.13,alpha(BLUE,fade*.83));
-        for(int i=0;i<29;i++) {
-            double a=i*2.39996, radius=(.26+i%8*.14)*(.55+u);
-            double y=Math.max(.038,(i%9)*height*.10+u*.9-u*u*1.7);
-            Vec3 p=origin.add(polar(radius,a)).add(0,y,0);
-            double w=.023+i%4*.009;
-            shard(air,p,w,.09+i%4*.041,a+u*8,alpha(i%3==0?CREAM:BLUE,fade*.92));
+        for(int i=0;i<12;i++) {
+            double a=i*2.39996+t*.7;
+            Vec3 p=origin.add(polar(.5+(i%4)*.2,a)).add(0,(i%5)*.35+t*.4,0);
+            air.box(p,.018,.018,.018,alpha(WHITE,grow*fade*.6));
         }
+        pulse(air,origin.add(0,.025,0),.2+grow*.9,.045,alpha(violet,grow*fade*.35));
     }
 
-    private void ragdoll(Builder sculpt, double t) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null) return;
-        long now = System.nanoTime();
-        double dt = previousFrame == 0 ? .016 : Math.clamp((now - previousFrame) * 1e-9, 0, .07);
-        previousFrame = now;
-        boolean pressed = mc.player != null && mc.screen == null
-                && GLFW.glfwGetMouseButton(mc.getWindow().handle(), GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
-        if (!pressed) grabbed = -1;
-        Vec3 eye = mc.player.getEyePosition(), view = mc.player.getLookAngle();
-        if (pressed && grabbed < 0) {
-            double best = .37;
-            for (int i = 0; i < pieces.size(); i++) {
-                Vec3 offset = pieces.get(i).position.subtract(eye);
-                double along = offset.dot(view);
-                double error = offset.subtract(view.scale(along)).length();
-                if (along > .25 && along < 8 && error < best) { grabbed = i; holdDistance = along; best = error; }
-            }
-        }
-        for (int i = 0; i < pieces.size(); i++) {
-            Part part = pieces.get(i);
-            if (i == grabbed) {
-                part.position = part.position.lerp(eye.add(view.scale(holdDistance)), 1 - Math.exp(-13 * dt));
-                part.velocity = Vec3.ZERO;
-                part.moved = true;
-            } else if (part.moved) {
-                Vec3 nextVelocity = part.velocity.add(0, -9.8 * dt, 0);
-                Vec3 next = part.position.add(nextVelocity.scale(dt));
-                double halfHeight = part.size.y / 2;
-                var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(part.position.add(0, -halfHeight + .004, 0),
-                        next.add(0, -halfHeight, 0), net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                        net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
-                if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
-                    part.position = hit.getLocation().add(0, halfHeight + .004, 0);
-                    part.velocity = Vec3.ZERO;
-                } else {
-                    part.position = next;
-                    part.velocity = nextVelocity;
-                }
-            } else {
-                double scatter = Math.max(0, 1 - t * 12);
-                var target = part.rest.add(part.impulse.scale(scatter));
-                part.position = part.position.lerp(target, 1 - Math.exp(-5.5 * dt));
-            }
-            int clay = i == 0 ? CREAM : i == 1 ? ORANGE : i % 2 == 0 ? PAPER : GRAY;
-            double opacity = Math.min(1, (1 - t) * 6);
-            Vec3 radius = part.size.scale(.50);
-            sculpt.oval(part.position,radius.x,radius.y,radius.z,16,alpha(clay,opacity));
-            if (i > 1) sculpt.loop(part.position.add(0,-radius.y*.47,0),
-                    point(radius.x*.9,0,0),point(0,0,radius.z*.9),.017,18,alpha(CREAM,opacity));
-        }
-    }
-
-    private void holiday(Builder solid, Builder air, double t) {
-        double fade=Math.min(1,(1-t)*4), rise=Math.min(1,t*4.5);
-        double tree=height*.98+.63;
-        if(rise>.02 && t<.82) {
-            double peel=Math.clamp((t-.6)/.22,0,1);
-            Vec3 tip=origin.add(0,tree+.14,0);
-            var shape=new Builder();
-            CosmeticMeshes.star(shape,Vec3.ZERO,.19*rise,.046*rise,alpha(CREAM,1),alpha(ORANGE,1));
-            air.add(shape.bake(),tip,point(1,1,1),t*4.8,fade*(1-peel));
-            for(int branch=0;branch<2;branch++) {
-                Vec3 previous=null;
-                for(int i=0;i<=46;i++) {
-                    double f=i/46d, a=branch*Math.PI+f*TAU*2.2+t*3.1;
-                    double r=(.86+.67*peel)*Math.pow(1-f,.89);
-                    Vec3 p=origin.add(polar(r,a)).add(0,.09+tree*f,0);
-                    if(previous!=null && f<rise+.032) {
-                        ribbon(air,previous,p,UP.scale(.02+.051*(1-f)),branch==0?SAGE:PAPER,fade*(1-peel));
-                    }
-                    previous=p;
+    private void ragdoll(Builder solid,Builder air,double t,float partial,int violet) {
+        double opacity=1-KillMotion.smooth(KillMotion.phase(t,.8,1));
+        Builder target=opacity>=.999?solid:air;
+        for(int i=0;i<pieces.size();i++) {
+            Part p=pieces.get(i);
+            Vec3 position=p.previous.lerp(p.position,Math.clamp(partial,0,1));
+            Vec3 rotation=p.previousRotation.lerp(p.rotation,Math.clamp(partial,0,1));
+            int color=i==0?0xcbb9a5:i==1?violet:i%2==0?DARK:0x66567c;
+            block(target,position,p.size,rotation.y,rotation.x,alpha(color,opacity));
+            if(i==0) {
+                // Face pixels rotate with the head instead of floating in world space.
+                for(int s:new int[]{-1,1}) {
+                    Vec3 offset=point(s*p.size.x*.2,0,-p.size.z*.505).xRot((float)rotation.x).yRot((float)rotation.y);
+                    block(target,position.add(offset),point(p.size.x*.12,p.size.y*.1,.008),rotation.y,rotation.x,alpha(DARK,opacity));
                 }
             }
+            if(i==1) {
+                Vec3 offset=point(0,-p.size.y*.25,-p.size.z*.51).xRot((float)rotation.x).yRot((float)rotation.y);
+                block(target,position.add(offset),point(p.size.x*.32,.025,.01),rotation.y,rotation.x,alpha(WHITE,opacity));
+            }
         }
-        for(int i=0;i<28;i++) {
-            double a=i*2.39996+t*.76;
-            double y=Math.max(.045,height*.48+(1.2+i%6*.32)*t-3.57*t*t);
-            Vec3 p=origin.add(polar(t*(.58+i%7*.226),a)).add(0,y,0);
-            double radius=(.024+i%4*.012)*(1+.2*Math.sin(i+t*7));
-            roundMote(air,p,radius,alpha(i%7==0?ORANGE:CREAM,fade*rise*.81));
+    }
+
+    private static void block(Builder b,Vec3 center,Vec3 size,double yaw,double pitch,int color) {
+        if((color>>>24)==0) return;
+        b.block(center,point(size.x*.5,0,0).xRot((float)pitch).yRot((float)yaw),
+                point(0,size.y*.5,0).xRot((float)pitch).yRot((float)yaw),
+                point(0,0,size.z*.5).xRot((float)pitch).yRot((float)yaw),color);
+    }
+
+    private void holiday(Builder solid,Builder air,double t,int violet) {
+        double grow=KillMotion.smooth(KillMotion.phase(t,0,.28));
+        double burst=KillMotion.phase(t,.7,1), fade=1-KillMotion.smooth(burst);
+        if(grow>0 && fade>0) {
+            double tree=height+1;
+            Builder b=fade>=.999 && grow>=.999?solid:air;
+            b.box(origin.add(0,.25,0),.12,.25,.12,alpha(0x685548,grow*fade));
+            for(int layer=0;layer<5;layer++) {
+                double reveal=KillMotion.smooth(KillMotion.phase(t,layer*.035,.14+layer*.035));
+                double radius=(.92-layer*.16)*reveal, y=.5+layer*tree*.17;
+                if(radius<=.001) continue;
+                b.box(origin.add(0,y,0),radius,.18*reveal,radius,alpha(PINE,fade));
+                b.box(origin.add(0,y+.19*reveal,0),radius*.8,.03*reveal,radius*.8,alpha(WHITE,fade));
+                for(int side=0;side<4;side++) {
+                    double a=side*TAU/4+Math.PI/4;
+                    Vec3 p=origin.add(polar(radius*.86,a)).add(0,y-.07,0);
+                    b.box(p,.045,.06,.045,alpha((side+layer)%3==0?violet:(side%2==0?GOLD:BERRY),fade));
+                }
+            }
+            air.add(STAR,origin.add(0,.6+tree*.85,0),point(.24,.24,.24),t*3.5,grow*fade);
+            for(int i=0;i<4;i++) {
+                double a=i*TAU/4+.4, size=.14+(i%2)*.04;
+                Vec3 p=origin.add(polar(.82,a)).add(0,size,0);
+                b.box(p,size,size,size,alpha(i%2==0?violet:BERRY,grow*fade));
+                b.box(p.add(0,size+.004,0),size+.015,.025,size+.015,alpha(WHITE,grow*fade));
+                b.box(p.add(0,0,-size-.005),.025,size,.01,alpha(GOLD,grow*fade));
+                b.box(p.add(0,size+.04,0),.07,.04,.04,alpha(GOLD,grow*fade));
+            }
         }
-        pulse(air,origin.add(0,.05,0),.18+t*1.76,.05,alpha(CREAM,fade*.5));
+        for(int i=0;i<24;i++) {
+            double a=i*2.39996+t*.6;
+            double y=.1+((i*.137-t*.8)%1+1)%1*(height+1.5);
+            Vec3 p=origin.add(polar(.65+(i%5)*.17,a)).add(0,y,0);
+            air.box(p,.018,.018,.018,alpha(WHITE,grow*fade*.8));
+        }
+        if(burst>0) for(int i=0;i<24;i++) {
+            double a=i*2.39996;
+            Vec3 p=origin.add(polar((.7+i%5*.21)*burst,a)).add(0,height*.7+burst*1.5-burst*burst*2.5,0);
+            block(air,p,point(.04,.07,.015),a+burst*7,burst*8,alpha(i%3==0?violet:i%2==0?GOLD:WHITE,fade));
+        }
+        pulse(air,origin.add(0,.035,0),.35+t*1.3,.05,alpha(violet,grow*fade*.4));
     }
 
     private static void shard(Builder b,Vec3 center,double radius,double height,double angle,int color) {
